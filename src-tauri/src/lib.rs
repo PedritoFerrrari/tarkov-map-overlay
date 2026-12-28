@@ -1,6 +1,6 @@
 use notify::{RecursiveMode, Watcher};
 use regex::Regex;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -19,7 +19,10 @@ struct PlayerPosition {
 fn parse_screenshot_filename(filename: &str) -> Option<PlayerPosition> {
     // Format: YYYY-MM-DD[HH-MM]_x, y, z_qx, qy, qz, qw.png
     // Example: 2023-10-27[12-00]_-100.5, 50.0, 200.2_0.0, 0.707, 0.0, 0.707.png
-    let re = Regex::new(r".*?_([\d.-]+), ([\d.-]+), ([\d.-]+)_([\d.-]+), ([\d.-]+), ([\d.-]+), ([\d.-]+)\.png$").ok()?;
+    let re = Regex::new(
+        r".*?_([\d.-]+), ([\d.-]+), ([\d.-]+)_([\d.-]+), ([\d.-]+), ([\d.-]+), ([\d.-]+)\.png$",
+    )
+    .ok()?;
     let caps = re.captures(filename)?;
 
     let x = caps[1].parse::<f64>().ok()?;
@@ -33,9 +36,6 @@ fn parse_screenshot_filename(filename: &str) -> Option<PlayerPosition> {
     // Calculate yaw (rotation around Y axis) from quaternion
     // Standard formula for Y-up: atan2(2*(qy*qw + qx*qz), 1 - 2*(qy*qy + qz*qz))
     let yaw = (2.0 * (qy * qw + qx * qz)).atan2(1.0 - 2.0 * (qy * qy + qz * qz));
-    // Convert to degrees if preferred, but usually radians is fine for math, 
-    // however Tarkov maps might prefer degrees. Let's stay in radians for now or match user expectations.
-    // Let's use degrees for easier debugging.
     let yaw_deg = yaw.to_degrees();
 
     Some(PlayerPosition {
@@ -52,7 +52,8 @@ fn create_mock_screenshot(app: AppHandle) -> Result<(), String> {
     let path = get_screenshot_dir();
     std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
 
-    let filename = "2026-12-28[12-00]_150.0, 20.0, -300.0_0.0, 0.707, 0.0, 0.707.png".to_string();
+    let filename =
+        "2026-12-28[12-00]_150.0, 20.0, -300.0_0.0, 0.707, 0.0, 0.707.png".to_string();
     let file_path = path.join(&filename);
     std::fs::write(&file_path, b"").map_err(|e| e.to_string())?;
 
@@ -70,6 +71,34 @@ fn create_mock_screenshot(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+async fn fetch_tarkov_data() -> Result<serde_json::Value, String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let body = serde_json::json!({
+        "query": "{ maps { name normalizedName } tasks { id name trader { name } map { name normalizedName } objectives { id description type maps { name normalizedName } } } }"
+    });
+
+    let res = client
+        .post("https://api.tarkov.dev/graphql")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let status = res.status();
+    if !status.is_success() {
+        return Err(format!("HTTP {}", status));
+    }
+
+    res.json::<serde_json::Value>()
+        .await
+        .map_err(|e| e.to_string())
+}
+
 fn get_screenshot_dir() -> PathBuf {
     if let Some(mut docs) = dirs::document_dir() {
         docs.push("Escape from Tarkov");
@@ -78,7 +107,7 @@ fn get_screenshot_dir() -> PathBuf {
             return docs;
         }
     }
-    
+
     // Fallback to local mock directory
     let mut path = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     path.push("mock_screenshots");
@@ -113,11 +142,8 @@ pub fn setup_watcher(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> 
     })?;
 
     watcher.watch(&screenshot_dir, RecursiveMode::NonRecursive)?;
-    
-    // We need to keep the watcher alive. 
-    // In Tauri 2.0, we can manage it as a state or just leak it if it's meant to run forever.
-    // For simplicity, we'll box and leak it or store in app state if we had a state defined.
-    // Let's use app.manage() if we want to be clean.
+
+    // Keep watcher alive for the lifetime of the application.
     Box::leak(Box::new(watcher));
 
     Ok(())
@@ -149,7 +175,10 @@ pub fn run() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![create_mock_screenshot])
+        .invoke_handler(tauri::generate_handler![
+            create_mock_screenshot,
+            fetch_tarkov_data
+        ])
         .setup(move |app| {
             app.global_shortcut().register(f9_shortcut)?;
 

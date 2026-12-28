@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -8,7 +8,7 @@ import {
 } from "@tauri-apps/api/window";
 import { MapCanvas } from "./components/MapCanvas";
 import { fetchTarkovData } from "./services/tarkovApi";
-import { MapInfo, PlayerPosition, TaskInfo } from "./types";
+import { MapInfo, MapMarker, PlayerPosition, TaskInfo } from "./types";
 import "./App.css";
 
 type WindowPreset =
@@ -30,6 +30,74 @@ const FALLBACK_MAPS: MapInfo[] = [
   { name: "Factory", normalizedName: "factory" },
 ];
 
+function normalizeKey(value?: string): string {
+  return (value ?? "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function taskMatchesMap(task: TaskInfo, selectedMap: string): boolean {
+  const target = normalizeKey(selectedMap);
+  if (!target) return true;
+
+  if (normalizeKey(task.map?.normalizedName ?? task.map?.name) === target) {
+    return true;
+  }
+
+  return (task.objectives ?? []).some((obj) => {
+    const inMaps = (obj.maps ?? []).some(
+      (m) => normalizeKey(m.normalizedName ?? m.name) === target
+    );
+    const inZones = (obj.zones ?? []).some(
+      (z) => normalizeKey(z.map?.normalizedName ?? z.map?.name) === target
+    );
+    const inLocs = (obj.possibleLocations ?? []).some(
+      (l) => normalizeKey(l.map?.normalizedName ?? l.map?.name) === target
+    );
+    return inMaps || inZones || inLocs;
+  });
+}
+
+function extractTaskMarkers(task: TaskInfo | null, selectedMap: string): MapMarker[] {
+  if (!task) return [];
+  const target = normalizeKey(selectedMap);
+  const markers: MapMarker[] = [];
+
+  (task.objectives ?? []).forEach((obj, idx) => {
+    const baseLabel = obj.description || `Objetivo ${idx + 1}`;
+
+    (obj.zones ?? []).forEach((zone, zIdx) => {
+      const zoneMapKey = normalizeKey(zone.map?.normalizedName ?? zone.map?.name);
+      if (zoneMapKey && zoneMapKey !== target) return;
+
+      if (zone.position) {
+        markers.push({
+          id: `${task.id ?? task.name}-z-${idx}-${zIdx}`,
+          label: baseLabel,
+          x: zone.position.x,
+          z: zone.position.z,
+          mapNormalizedName: zone.map?.normalizedName,
+        });
+      }
+    });
+
+    (obj.possibleLocations ?? []).forEach((loc, lIdx) => {
+      const locMapKey = normalizeKey(loc.map?.normalizedName ?? loc.map?.name);
+      if (locMapKey && locMapKey !== target) return;
+
+      (loc.positions ?? []).forEach((pos, pIdx) => {
+        markers.push({
+          id: `${task.id ?? task.name}-l-${idx}-${lIdx}-${pIdx}`,
+          label: baseLabel,
+          x: pos.x,
+          z: pos.z,
+          mapNormalizedName: loc.map?.normalizedName,
+        });
+      });
+    });
+  });
+
+  return markers;
+}
+
 function App() {
   const [position, setPosition] = useState<PlayerPosition | null>(null);
   const [maps, setMaps] = useState<MapInfo[]>([]);
@@ -41,6 +109,12 @@ function App() {
   const [zoom, setZoom] = useState(1);
   const [followPlayer, setFollowPlayer] = useState(false);
   const [windowPreset, setWindowPreset] = useState<WindowPreset>("top-left");
+
+  // Missões e layout
+  const [questDrawerOpen, setQuestDrawerOpen] = useState<boolean>(true);
+  const [onlyCurrentMapTasks, setOnlyCurrentMapTasks] = useState<boolean>(true);
+  const [taskQuery, setTaskQuery] = useState<string>("");
+  const [selectedTaskKey, setSelectedTaskKey] = useState<string>("");
 
   const followPlayerRef = useRef(followPlayer);
   followPlayerRef.current = followPlayer;
@@ -88,6 +162,32 @@ function App() {
       );
     }
   }
+
+  const filteredTasks = useMemo(() => {
+    const query = taskQuery.trim().toLowerCase();
+    return tasks.filter((task) => {
+      if (onlyCurrentMapTasks && !taskMatchesMap(task, selectedMap)) {
+        return false;
+      }
+      if (!query) return true;
+      const trader = task.trader?.name?.toLowerCase() ?? "";
+      return (
+        task.name.toLowerCase().includes(query) || trader.includes(query)
+      );
+    });
+  }, [tasks, onlyCurrentMapTasks, selectedMap, taskQuery]);
+
+  const activeTask = useMemo(() => {
+    if (!selectedTaskKey) return null;
+    return (
+      tasks.find((t, i) => (t.id ?? `${t.name}-${i}`) === selectedTaskKey) ?? null
+    );
+  }, [tasks, selectedTaskKey]);
+
+  const activeMarkers = useMemo(
+    () => extractTaskMarkers(activeTask, selectedMap),
+    [activeTask, selectedMap]
+  );
 
   const applyWindowPreset = async (preset: WindowPreset) => {
     setWindowPreset(preset);
@@ -139,6 +239,13 @@ function App() {
     setZoom(1);
   };
 
+  const handleFocusFirstMarker = () => {
+    if (activeMarkers.length === 0) return;
+    const first = activeMarkers[0];
+    setFollowPlayer(false);
+    setViewOffset({ x: -first.x, y: first.z });
+  };
+
   const handleMock = async () => {
     try {
       setStatus("A gerar screenshot mock...");
@@ -155,18 +262,50 @@ function App() {
   };
 
   return (
-    <div className="overlay-root">
-      <div className="controls">
+    <div
+      className="overlay-root"
+      style={{
+        position: "relative",
+        width: "100vw",
+        height: "100vh",
+        overflow: "hidden",
+        background: "rgba(10, 14, 20, 0.72)",
+        color: "#e5e7eb",
+      }}
+    >
+      {/* Barra superior compacta */}
+      <div
+        className="controls"
+        style={{
+          position: "absolute",
+          top: 10,
+          left: 10,
+          right: 10,
+          zIndex: 10,
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: 8,
+          padding: "8px 10px",
+          borderRadius: 8,
+          background: "rgba(15, 23, 42, 0.88)",
+          border: "1px solid rgba(148, 163, 184, 0.25)",
+          backdropFilter: "blur(6px)",
+        }}
+      >
         <button onClick={handleMock}>Mock Pos</button>
         <button onClick={() => setZoom((z) => Math.min(6, z * 1.2))}>
-          Zoom In
+          +
         </button>
         <button onClick={() => setZoom((z) => Math.max(0.2, z / 1.2))}>
-          Zoom Out
+          -
         </button>
-        <button onClick={handleResetView}>Resetar Vista</button>
+        <button onClick={handleResetView}>Resetar</button>
         <button onClick={() => setFollowPlayer((v) => !v)}>
           {followPlayer ? "Seguir: ON" : "Seguir: OFF"}
+        </button>
+        <button onClick={() => setQuestDrawerOpen((o) => !o)}>
+          {questDrawerOpen ? "Ocultar Missões" : "Missões"}
         </button>
         <button onClick={loadData}>Recarregar API</button>
 
@@ -196,8 +335,11 @@ function App() {
           ))}
         </select>
 
-        <label className="opacity-control">
-          Opacidade: {Math.round(mapOpacity * 100)}%
+        <label
+          className="opacity-control"
+          style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}
+        >
+          Opacidade {Math.round(mapOpacity * 100)}%
           <input
             type="range"
             min={0.1}
@@ -208,17 +350,150 @@ function App() {
           />
         </label>
 
-        <div className="pos-info">
+        <div className="pos-info" style={{ fontSize: 12, marginLeft: "auto" }}>
           {position
             ? `X: ${position.x.toFixed(1)}, Z: ${position.z.toFixed(1)}, Yaw: ${position.yaw.toFixed(0)}°`
             : "Sem posição"}
         </div>
 
-        <div className="status-info">{status}</div>
-        {tasks.length > 0 && (
-          <div className="maps-count">{tasks.length} missões carregadas</div>
-        )}
+        <div className="status-info" style={{ fontSize: 12, opacity: 0.85 }}>
+          {status}
+        </div>
       </div>
+
+      {/* Painel lateral de filtro e localização de missões */}
+      {questDrawerOpen && (
+        <aside
+          style={{
+            position: "absolute",
+            top: 66,
+            right: 10,
+            bottom: 10,
+            width: 300,
+            zIndex: 9,
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+            padding: 10,
+            borderRadius: 8,
+            background: "rgba(15, 23, 42, 0.88)",
+            border: "1px solid rgba(148, 163, 184, 0.25)",
+            backdropFilter: "blur(6px)",
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <strong style={{ fontSize: 13 }}>Missões ({filteredTasks.length})</strong>
+            {activeTask && (
+              <button
+                onClick={() => setSelectedTaskKey("")}
+                style={{ fontSize: 11, padding: "2px 6px" }}
+              >
+                Limpar
+              </button>
+            )}
+          </div>
+
+          <input
+            type="text"
+            placeholder="Buscar missão ou trader..."
+            value={taskQuery}
+            onChange={(e) => setTaskQuery(e.target.value)}
+            style={{
+              padding: "6px 8px",
+              borderRadius: 6,
+              border: "1px solid rgba(148, 163, 184, 0.3)",
+              background: "rgba(2, 6, 23, 0.7)",
+              color: "#f8fafc",
+              fontSize: 12,
+            }}
+          />
+
+          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+            <input
+              type="checkbox"
+              checked={onlyCurrentMapTasks}
+              onChange={(e) => setOnlyCurrentMapTasks(e.target.checked)}
+            />
+            Apenas mapa atual ({selectedMap})
+          </label>
+
+          {activeTask && (
+            <div
+              style={{
+                padding: 8,
+                borderRadius: 6,
+                background: "rgba(255, 183, 3, 0.12)",
+                border: "1px solid rgba(255, 183, 3, 0.35)",
+                fontSize: 12,
+              }}
+            >
+              <div style={{ fontWeight: 600, color: "#fde68a" }}>
+                {activeTask.name}
+              </div>
+              <div style={{ marginTop: 4, opacity: 0.9 }}>
+                {activeMarkers.length > 0
+                  ? `${activeMarkers.length} ponto(s) no mapa`
+                  : "Sem coordenadas neste payload da API"}
+              </div>
+              {activeMarkers.length > 0 && (
+                <button
+                  onClick={handleFocusFirstMarker}
+                  style={{ marginTop: 6, fontSize: 11, padding: "3px 8px" }}
+                >
+                  Centralizar no objetivo
+                </button>
+              )}
+            </div>
+          )}
+
+          <div
+            style={{
+              flex: 1,
+              overflowY: "auto",
+              display: "flex",
+              flexDirection: "column",
+              gap: 4,
+            }}
+          >
+            {filteredTasks.map((task, idx) => {
+              const key = task.id ?? `${task.name}-${idx}`;
+              const isSelected = key === selectedTaskKey;
+              return (
+                <button
+                  key={key}
+                  onClick={() => setSelectedTaskKey(isSelected ? "" : key)}
+                  style={{
+                    textAlign: "left",
+                    padding: "7px 8px",
+                    borderRadius: 6,
+                    border: isSelected
+                      ? "1px solid #ffb703"
+                      : "1px solid rgba(148, 163, 184, 0.15)",
+                    background: isSelected
+                      ? "rgba(255, 183, 3, 0.18)"
+                      : "rgba(30, 41, 59, 0.65)",
+                    color: "#f1f5f9",
+                    fontSize: 12,
+                    cursor: "pointer",
+                  }}
+                >
+                  <div>{task.name}</div>
+                  {task.trader?.name && (
+                    <div style={{ fontSize: 11, opacity: 0.7 }}>
+                      {task.trader.name}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+            {filteredTasks.length === 0 && (
+              <div style={{ fontSize: 12, opacity: 0.7, padding: 8 }}>
+                Nenhuma missão encontrada para esse filtro.
+              </div>
+            )}
+          </div>
+        </aside>
+      )}
 
       <MapCanvas
         position={position}
@@ -229,6 +504,7 @@ function App() {
         onManualPan={() => setFollowPlayer(false)}
         mapNormalizedName={selectedMap}
         mapOpacity={mapOpacity}
+        markers={activeMarkers}
       />
     </div>
   );

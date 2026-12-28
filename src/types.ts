@@ -8,19 +8,43 @@ export interface PlayerPosition {
 
 export interface MapInfo {
   name: string;
-  normalizedName: string;
-  id?: string;
+  normalizedName?: string;
+}
+
+export interface TaskObjectiveCoord {
+  x: number;
+  y?: number;
+  z: number;
 }
 
 export interface TaskObjective {
-  type?: string;
+  id?: string;
   description?: string;
-  maps?: { name: string; normalizedName: string }[];
-  zones?: { position?: { x: number; y: number; z: number } }[];
+  type?: string;
+  maps?: MapInfo[];
+  zones?: Array<{
+    map?: MapInfo;
+    outline?: TaskObjectiveCoord[];
+    position?: TaskObjectiveCoord;
+  }>;
+  possibleLocations?: Array<{
+    map?: MapInfo;
+    positions?: TaskObjectiveCoord[];
+  }>;
 }
 
 export interface TaskInfo {
   id?: string;
   name: string;
+  trader?: { name?: string };
+  map?: MapInfo | null;
   objectives?: TaskObjective[];
+}
+
+export interface MapMarker {
+  id: string;
+  label: string;
+  x: number;
+  z: number;
+  mapNormalizedName?: string;
 }

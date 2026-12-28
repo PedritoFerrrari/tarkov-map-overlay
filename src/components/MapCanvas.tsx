@@ -1,5 +1,5 @@
 import { PointerEvent, WheelEvent, useEffect, useRef, useState } from "react";
-import { PlayerPosition } from "../types";
+import { MapMarker, PlayerPosition } from "../types";
 
 interface MapCanvasProps {
   position: PlayerPosition | null;
@@ -10,6 +10,7 @@ interface MapCanvasProps {
   onManualPan?: () => void;
   mapNormalizedName?: string;
   mapOpacity?: number;
+  markers?: MapMarker[];
 }
 
 function buildMapCandidates(rawName: string): string[] {
@@ -48,6 +49,7 @@ export function MapCanvas({
   onManualPan,
   mapNormalizedName,
   mapOpacity = 0.75,
+  markers = [],
 }: MapCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewOffsetRef = useRef(viewOffset);
@@ -131,7 +133,7 @@ export function MapCanvas({
     ctx.scale(zoom, zoom);
     ctx.translate(viewOffset.x, viewOffset.y);
 
-    // Grade de referência (útil para calibrar escala e centro)
+    // Grade de referência
     ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
     ctx.lineWidth = 1 / zoom;
     for (let i = -2000; i <= 2000; i += 100) {
@@ -146,7 +148,7 @@ export function MapCanvas({
       ctx.stroke();
     }
 
-    // Imagem do mapa (se encontrada em public/maps/)
+    // Imagem do mapa
     if (mapImg) {
       ctx.save();
       ctx.globalAlpha = mapOpacity;
@@ -156,13 +158,33 @@ export function MapCanvas({
       ctx.restore();
     }
 
-    // Origem (0, 0) em vermelho para referência visual
+    // Origem (0, 0)
     ctx.fillStyle = "rgba(255, 80, 80, 0.85)";
     ctx.beginPath();
     ctx.arc(0, 0, 6 / zoom, 0, Math.PI * 2);
     ctx.fill();
 
-    // Marcador do jogador (seta verde com yaw)
+    // Marcadores da missão ativa
+    for (const marker of markers) {
+      const mx = marker.x;
+      const mz = -marker.z;
+
+      ctx.save();
+      ctx.fillStyle = "#ffb703";
+      ctx.strokeStyle = "#111827";
+      ctx.lineWidth = 2 / zoom;
+      ctx.beginPath();
+      ctx.arc(mx, mz, 8 / zoom, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = `${Math.max(11, 13 / zoom)}px sans-serif`;
+      ctx.fillStyle = "#fef3c7";
+      ctx.fillText(marker.label, mx + 12 / zoom, mz + 4 / zoom);
+      ctx.restore();
+    }
+
+    // Marcador do jogador
     if (position) {
       ctx.save();
       ctx.translate(position.x, -position.z);
@@ -181,13 +203,18 @@ export function MapCanvas({
     ctx.restore();
 
     if (mapError) {
-      ctx.fillStyle = "rgba(0, 0, 0, 0.75)";
-      ctx.fillRect(12, canvas.height - 44, Math.min(canvas.width - 24, 620), 32);
+      ctx.fillStyle = "rgba(0, 0, 0, 0.78)";
+      ctx.fillRect(
+        12,
+        canvas.height - 44,
+        Math.min(canvas.width - 24, 620),
+        32
+      );
       ctx.fillStyle = "#ff8080";
       ctx.font = "13px monospace";
       ctx.fillText(mapError, 20, canvas.height - 23);
     }
-  }, [position, viewOffset, zoom, mapImg, mapError, mapOpacity, size]);
+  }, [position, viewOffset, zoom, mapImg, mapError, mapOpacity, size, markers]);
 
   const handlePointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return;
