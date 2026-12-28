@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { PointerEvent, WheelEvent, useEffect, useRef, useState } from "react";
 import { PlayerPosition } from "../types";
 
 interface MapCanvasProps {
   position: PlayerPosition | null;
   viewOffset: { x: number; y: number };
+  onViewOffsetChange: (offset: { x: number; y: number }) => void;
   zoom: number;
+  onZoomChange: (zoom: number) => void;
+  onManualPan?: () => void;
   mapNormalizedName?: string;
   mapOpacity?: number;
 }
@@ -39,11 +42,27 @@ function buildMapCandidates(rawName: string): string[] {
 export function MapCanvas({
   position,
   viewOffset,
+  onViewOffsetChange,
   zoom,
+  onZoomChange,
+  onManualPan,
   mapNormalizedName,
   mapOpacity = 0.75,
 }: MapCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const viewOffsetRef = useRef(viewOffset);
+  viewOffsetRef.current = viewOffset;
+
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+
+  const dragStateRef = useRef<{
+    dragging: boolean;
+    lastX: number;
+    lastY: number;
+  }>({ dragging: false, lastX: 0, lastY: 0 });
+
+  const [isDragging, setIsDragging] = useState(false);
   const [mapImg, setMapImg] = useState<HTMLImageElement | null>(null);
   const [mapError, setMapError] = useState<string | null>(null);
   const [size, setSize] = useState({
@@ -170,12 +189,66 @@ export function MapCanvas({
     }
   }, [position, viewOffset, zoom, mapImg, mapError, mapOpacity, size]);
 
+  const handlePointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragStateRef.current = {
+      dragging: true,
+      lastX: e.clientX,
+      lastY: e.clientY,
+    };
+    setIsDragging(true);
+    onManualPan?.();
+  };
+
+  const handlePointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (!dragStateRef.current.dragging) return;
+    const currentZoom = zoomRef.current || 1;
+    const dx = (e.clientX - dragStateRef.current.lastX) / currentZoom;
+    const dy = (e.clientY - dragStateRef.current.lastY) / currentZoom;
+
+    dragStateRef.current.lastX = e.clientX;
+    dragStateRef.current.lastY = e.clientY;
+
+    const prev = viewOffsetRef.current;
+    onViewOffsetChange({
+      x: prev.x + dx,
+      y: prev.y + dy,
+    });
+  };
+
+  const handlePointerUp = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (!dragStateRef.current.dragging) return;
+    dragStateRef.current.dragging = false;
+    setIsDragging(false);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  const handleWheel = (e: WheelEvent<HTMLCanvasElement>) => {
+    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+    const nextZoom = Math.min(6, Math.max(0.2, zoomRef.current * factor));
+    onZoomChange(nextZoom);
+  };
+
   return (
     <canvas
       ref={canvasRef}
       width={size.width}
       height={size.height}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      onWheel={handleWheel}
       className="map-canvas"
+      style={{
+        position: "relative",
+        zIndex: 1,
+        cursor: isDragging ? "grabbing" : "grab",
+        touchAction: "none",
+      }}
     />
   );
 }

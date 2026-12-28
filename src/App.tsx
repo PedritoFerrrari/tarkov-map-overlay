@@ -1,10 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import {
+  currentMonitor,
+  getCurrentWindow,
+  PhysicalPosition,
+} from "@tauri-apps/api/window";
 import { MapCanvas } from "./components/MapCanvas";
 import { fetchTarkovData } from "./services/tarkovApi";
 import { MapInfo, PlayerPosition, TaskInfo } from "./types";
 import "./App.css";
+
+type WindowPreset =
+  | "top-left"
+  | "top-right"
+  | "center"
+  | "bottom-left"
+  | "bottom-right";
 
 const FALLBACK_MAPS: MapInfo[] = [
   { name: "Customs", normalizedName: "customs" },
@@ -27,16 +39,23 @@ function App() {
   const [status, setStatus] = useState<string>("A inicializar...");
   const [viewOffset, setViewOffset] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
+  const [followPlayer, setFollowPlayer] = useState(false);
+  const [windowPreset, setWindowPreset] = useState<WindowPreset>("top-left");
+
+  const followPlayerRef = useRef(followPlayer);
+  followPlayerRef.current = followPlayer;
 
   const mapOptions: MapInfo[] = maps.length > 0 ? maps : FALLBACK_MAPS;
 
   useEffect(() => {
     const unlisten = listen<PlayerPosition>("player-position", (event) => {
       setPosition(event.payload);
-      setViewOffset({
-        x: -event.payload.x,
-        y: event.payload.z,
-      });
+      if (followPlayerRef.current) {
+        setViewOffset({
+          x: -event.payload.x,
+          y: event.payload.z,
+        });
+      }
       setStatus(`Posição atualizada (${event.payload.filename ?? "evento"})`);
     });
 
@@ -70,12 +89,64 @@ function App() {
     }
   }
 
+  const applyWindowPreset = async (preset: WindowPreset) => {
+    setWindowPreset(preset);
+    try {
+      const win = getCurrentWindow();
+      const monitor = await currentMonitor();
+      const winSize = await win.outerSize();
+      const margin = 16;
+
+      if (!monitor) {
+        setStatus("Monitor não detectado para posicionar janela.");
+        return;
+      }
+
+      const workPos = monitor.position;
+      const workSize = monitor.size;
+
+      let targetX = workPos.x + margin;
+      let targetY = workPos.y + margin;
+
+      if (preset === "top-right") {
+        targetX = workPos.x + workSize.width - winSize.width - margin;
+        targetY = workPos.y + margin;
+      } else if (preset === "center") {
+        targetX = workPos.x + Math.round((workSize.width - winSize.width) / 2);
+        targetY = workPos.y + Math.round((workSize.height - winSize.height) / 2);
+      } else if (preset === "bottom-left") {
+        targetX = workPos.x + margin;
+        targetY = workPos.y + workSize.height - winSize.height - margin;
+      } else if (preset === "bottom-right") {
+        targetX = workPos.x + workSize.width - winSize.width - margin;
+        targetY = workPos.y + workSize.height - winSize.height - margin;
+      }
+
+      await win.setPosition(new PhysicalPosition(targetX, targetY));
+      setStatus(`Janela movida para ${preset}`);
+    } catch (err) {
+      console.error("Erro ao mover janela:", err);
+      setStatus(`Erro ao mover janela: ${String(err)}`);
+    }
+  };
+
+  const handleResetView = () => {
+    if (position) {
+      setViewOffset({ x: -position.x, y: position.z });
+    } else {
+      setViewOffset({ x: 0, y: 0 });
+    }
+    setZoom(1);
+  };
+
   const handleMock = async () => {
     try {
       setStatus("A gerar screenshot mock...");
       await invoke("create_mock_screenshot");
       setStatus((prev) =>
-        prev === "A gerar screenshot mock..." ? "Mock criado (aguardando evento...)" : prev
+        prev === "A gerar screenshot mock..."
+          ? "Mock criado (aguardando evento...)"
+          : prev
       );
     } catch (err) {
       console.error("Erro no create_mock_screenshot:", err);
@@ -87,9 +158,29 @@ function App() {
     <div className="overlay-root">
       <div className="controls">
         <button onClick={handleMock}>Mock Pos</button>
-        <button onClick={() => setZoom((z) => z * 1.2)}>Zoom In</button>
-        <button onClick={() => setZoom((z) => z / 1.2)}>Zoom Out</button>
+        <button onClick={() => setZoom((z) => Math.min(6, z * 1.2))}>
+          Zoom In
+        </button>
+        <button onClick={() => setZoom((z) => Math.max(0.2, z / 1.2))}>
+          Zoom Out
+        </button>
+        <button onClick={handleResetView}>Resetar Vista</button>
+        <button onClick={() => setFollowPlayer((v) => !v)}>
+          {followPlayer ? "Seguir: ON" : "Seguir: OFF"}
+        </button>
         <button onClick={loadData}>Recarregar API</button>
+
+        <select
+          value={windowPreset}
+          onChange={(e) => applyWindowPreset(e.target.value as WindowPreset)}
+          title="Posição da janela"
+        >
+          <option value="top-left">Janela: Topo Esq.</option>
+          <option value="top-right">Janela: Topo Dir.</option>
+          <option value="center">Janela: Centro</option>
+          <option value="bottom-left">Janela: Baixo Esq.</option>
+          <option value="bottom-right">Janela: Baixo Dir.</option>
+        </select>
 
         <select
           value={selectedMap}
@@ -132,7 +223,10 @@ function App() {
       <MapCanvas
         position={position}
         viewOffset={viewOffset}
+        onViewOffsetChange={setViewOffset}
         zoom={zoom}
+        onZoomChange={setZoom}
+        onManualPan={() => setFollowPlayer(false)}
         mapNormalizedName={selectedMap}
         mapOpacity={mapOpacity}
       />

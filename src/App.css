@@ -13,7 +13,6 @@ body, html, #root {
   position: relative;
   color: white;
   font-family: sans-serif;
-  pointer-events: none; /* Allows clicks to pass through if not on a button */
 }
 
 .controls {
