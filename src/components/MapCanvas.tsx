@@ -1,43 +1,34 @@
-import { PointerEvent, WheelEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { MapMarker, PlayerPosition } from "../types";
 
 interface MapCanvasProps {
   position: PlayerPosition | null;
   viewOffset: { x: number; y: number };
-  onViewOffsetChange: (offset: { x: number; y: number }) => void;
+  onViewOffsetChange: (next: { x: number; y: number }) => void;
   zoom: number;
-  onZoomChange: (zoom: number) => void;
-  onManualPan?: () => void;
-  mapNormalizedName?: string;
-  mapOpacity?: number;
-  markers?: MapMarker[];
+  onZoomChange: (next: number) => void;
+  onManualPan: () => void;
+  mapNormalizedName: string;
+  mapOpacity: number;
+  markers: MapMarker[];
+  radarMode?: boolean;
 }
 
-function buildMapCandidates(rawName: string): string[] {
-  const trimmed = rawName.trim();
-  const lower = trimmed.toLowerCase();
-  const pascal = lower
-    .split(/[-_\s]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+const WORLD_TO_PX = 0.35;
+
+function getMapCandidates(normalizedName: string): string[] {
+  const clean = (normalizedName || "customs").trim().toLowerCase();
+  const title = clean
+    .split("-")
+    .map((part) => (part ? part[0].toUpperCase() + part.slice(1) : ""))
     .join("");
-  const camel = pascal ? pascal.charAt(0).toLowerCase() + pascal.slice(1) : "";
-  const capitalized = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
 
-  const nameVariants = Array.from(
-    new Set([trimmed, lower, capitalized, camel, pascal].filter(Boolean))
-  );
-
-  const extensions = ["svg", "png"];
-  const candidates: string[] = [];
-
-  for (const name of nameVariants) {
-    for (const ext of extensions) {
-      candidates.push(`/maps/${name}.${ext}`);
-    }
-  }
-
-  return candidates;
+  return [
+    `/maps/${clean}.svg`,
+    `/maps/${clean}.png`,
+    `/maps/${title}.svg`,
+    `/maps/${title}.png`,
+  ];
 }
 
 export function MapCanvas({
@@ -48,234 +39,303 @@ export function MapCanvas({
   onZoomChange,
   onManualPan,
   mapNormalizedName,
-  mapOpacity = 0.75,
-  markers = [],
+  mapOpacity,
+  markers,
+  radarMode = false,
 }: MapCanvasProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const viewOffsetRef = useRef(viewOffset);
-  viewOffsetRef.current = viewOffset;
-
-  const zoomRef = useRef(zoom);
-  zoomRef.current = zoom;
-
-  const dragStateRef = useRef<{
-    dragging: boolean;
-    lastX: number;
-    lastY: number;
-  }>({ dragging: false, lastX: 0, lastY: 0 });
-
-  const [isDragging, setIsDragging] = useState(false);
-  const [mapImg, setMapImg] = useState<HTMLImageElement | null>(null);
-  const [mapError, setMapError] = useState<string | null>(null);
-  const [size, setSize] = useState({
-    width: window.innerWidth,
-    height: window.innerHeight,
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+  }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    originX: 0,
+    originY: 0,
   });
 
+  const [isDragging, setIsDragging] = useState(false);
+  const [imageSrc, setImageSrc] = useState<string | null>(null);
+  const [failedCandidates, setFailedCandidates] = useState<string[]>([]);
+  const [viewportSize, setViewportSize] = useState({ width: 1280, height: 720 });
+
+  const candidates = useMemo(
+    () => getMapCandidates(mapNormalizedName),
+    [mapNormalizedName]
+  );
+
   useEffect(() => {
-    const handleResize = () => {
-      setSize({ width: window.innerWidth, height: window.innerHeight });
+    setFailedCandidates([]);
+    setImageSrc(candidates[0] ?? null);
+  }, [candidates]);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const updateSize = () => {
+      setViewportSize({
+        width: el.clientWidth || 1280,
+        height: el.clientHeight || 720,
+      });
     };
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
+
+    updateSize();
+
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(updateSize);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+
+    window.addEventListener("resize", updateSize);
+    return () => window.removeEventListener("resize", updateSize);
   }, []);
 
-  useEffect(() => {
-    if (!mapNormalizedName) {
-      setMapImg(null);
-      setMapError(null);
-      return;
-    }
+  const handleImageError = () => {
+    const nextFailed = imageSrc
+      ? Array.from(new Set([...failedCandidates, imageSrc]))
+      : failedCandidates;
+    setFailedCandidates(nextFailed);
 
-    let cancelled = false;
-    const candidates = buildMapCandidates(mapNormalizedName);
-
-    const tryLoad = (index: number) => {
-      if (cancelled || index >= candidates.length) {
-        if (!cancelled) {
-          setMapImg(null);
-          setMapError(`Mapa não carregado: ${candidates.slice(0, 4).join(", ")}`);
-        }
-        return;
-      }
-
-      const img = new Image();
-      img.onload = () => {
-        if (!cancelled) {
-          setMapImg(img);
-          setMapError(null);
-        }
-      };
-      img.onerror = () => tryLoad(index + 1);
-      img.src = candidates[index];
-    };
-
-    tryLoad(0);
-
-    return () => {
-      cancelled = true;
-    };
-  }, [mapNormalizedName]);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    const centerX = canvas.width / 2;
-    const centerY = canvas.height / 2;
-
-    ctx.save();
-    ctx.translate(centerX, centerY);
-    ctx.scale(zoom, zoom);
-    ctx.translate(viewOffset.x, viewOffset.y);
-
-    // Grade de referência
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
-    ctx.lineWidth = 1 / zoom;
-    for (let i = -2000; i <= 2000; i += 100) {
-      ctx.beginPath();
-      ctx.moveTo(i, -2000);
-      ctx.lineTo(i, 2000);
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(-2000, i);
-      ctx.lineTo(2000, i);
-      ctx.stroke();
-    }
-
-    // Imagem do mapa
-    if (mapImg) {
-      ctx.save();
-      ctx.globalAlpha = mapOpacity;
-      const drawW = mapImg.naturalWidth || mapImg.width || 2000;
-      const drawH = mapImg.naturalHeight || mapImg.height || 2000;
-      ctx.drawImage(mapImg, -drawW / 2, -drawH / 2, drawW, drawH);
-      ctx.restore();
-    }
-
-    // Origem (0, 0)
-    ctx.fillStyle = "rgba(255, 80, 80, 0.85)";
-    ctx.beginPath();
-    ctx.arc(0, 0, 6 / zoom, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Marcadores da missão ativa
-    for (const marker of markers) {
-      const mx = marker.x;
-      const mz = -marker.z;
-
-      ctx.save();
-      ctx.fillStyle = "#ffb703";
-      ctx.strokeStyle = "#111827";
-      ctx.lineWidth = 2 / zoom;
-      ctx.beginPath();
-      ctx.arc(mx, mz, 8 / zoom, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.font = `${Math.max(11, 13 / zoom)}px sans-serif`;
-      ctx.fillStyle = "#fef3c7";
-      ctx.fillText(marker.label, mx + 12 / zoom, mz + 4 / zoom);
-      ctx.restore();
-    }
-
-    // Marcador do jogador
-    if (position) {
-      ctx.save();
-      ctx.translate(position.x, -position.z);
-      ctx.rotate((position.yaw * Math.PI) / 180);
-
-      ctx.fillStyle = "#00ff66";
-      ctx.beginPath();
-      ctx.moveTo(0, -12 / zoom);
-      ctx.lineTo(8 / zoom, 10 / zoom);
-      ctx.lineTo(-8 / zoom, 10 / zoom);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-
-    ctx.restore();
-
-    if (mapError) {
-      ctx.fillStyle = "rgba(0, 0, 0, 0.78)";
-      ctx.fillRect(
-        12,
-        canvas.height - 44,
-        Math.min(canvas.width - 24, 620),
-        32
-      );
-      ctx.fillStyle = "#ff8080";
-      ctx.font = "13px monospace";
-      ctx.fillText(mapError, 20, canvas.height - 23);
-    }
-  }, [position, viewOffset, zoom, mapImg, mapError, mapOpacity, size, markers]);
-
-  const handlePointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
-    if (e.button !== 0) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragStateRef.current = {
-      dragging: true,
-      lastX: e.clientX,
-      lastY: e.clientY,
-    };
-    setIsDragging(true);
-    onManualPan?.();
+    const nextCandidate = candidates.find((c) => !nextFailed.includes(c));
+    setImageSrc(nextCandidate ?? null);
   };
 
-  const handlePointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
-    if (!dragStateRef.current.dragging) return;
-    const currentZoom = zoomRef.current || 1;
-    const dx = (e.clientX - dragStateRef.current.lastX) / currentZoom;
-    const dy = (e.clientY - dragStateRef.current.lastY) / currentZoom;
+  const radarDiameter = Math.max(
+    240,
+    Math.min(viewportSize.width - 48, viewportSize.height - 120, 620)
+  );
 
-    dragStateRef.current.lastX = e.clientX;
-    dragStateRef.current.lastY = e.clientY;
+  const centerX = radarMode ? radarDiameter / 2 : viewportSize.width / 2;
+  const centerY = radarMode ? radarDiameter / 2 : viewportSize.height / 2;
 
-    const prev = viewOffsetRef.current;
+  const worldToScreen = (worldX: number, worldZ: number) => ({
+    x: centerX + (worldX + viewOffset.x) * WORLD_TO_PX * zoom,
+    y: centerY + (-worldZ + viewOffset.y) * WORLD_TO_PX * zoom,
+  });
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      active: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      originX: viewOffset.x,
+      originY: viewOffset.y,
+    };
+    setIsDragging(true);
+    onManualPan();
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current.active) return;
+    const dx = (e.clientX - dragRef.current.startX) / (WORLD_TO_PX * zoom);
+    const dy = (e.clientY - dragRef.current.startY) / (WORLD_TO_PX * zoom);
     onViewOffsetChange({
-      x: prev.x + dx,
-      y: prev.y + dy,
+      x: dragRef.current.originX + dx,
+      y: dragRef.current.originY + dy,
     });
   };
 
-  const handlePointerUp = (e: PointerEvent<HTMLCanvasElement>) => {
-    if (!dragStateRef.current.dragging) return;
-    dragStateRef.current.dragging = false;
+  const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current.active) return;
+    dragRef.current.active = false;
     setIsDragging(false);
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
   };
 
-  const handleWheel = (e: WheelEvent<HTMLCanvasElement>) => {
-    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-    const nextZoom = Math.min(6, Math.max(0.2, zoomRef.current * factor));
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.14 : 1 / 1.14;
+    const nextZoom = Math.min(6, Math.max(0.25, zoom * factor));
     onZoomChange(nextZoom);
   };
 
+  const playerScreen = position
+    ? worldToScreen(position.x, position.z)
+    : { x: centerX, y: centerY };
+
+  const mapTransform = `translate(${centerX + viewOffset.x * WORLD_TO_PX * zoom}px, ${
+    centerY + viewOffset.y * WORLD_TO_PX * zoom
+  }px) scale(${zoom})`;
+
   return (
-    <canvas
-      ref={canvasRef}
-      width={size.width}
-      height={size.height}
+    <div
+      ref={containerRef}
+      className={`map-stage ${radarMode ? "map-stage--radar" : "map-stage--full"}`}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
+      onPointerUp={finishDrag}
+      onPointerCancel={finishDrag}
       onWheel={handleWheel}
-      className="map-canvas"
       style={{
-        position: "relative",
-        zIndex: 1,
         cursor: isDragging ? "grabbing" : "grab",
-        touchAction: "none",
       }}
-    />
+    >
+      <div
+        className={`map-viewport ${radarMode ? "map-viewport--radar" : ""}`}
+        style={
+          radarMode
+            ? {
+                width: radarDiameter,
+                height: radarDiameter,
+              }
+            : undefined
+        }
+      >
+        <div
+          className="map-grid-bg"
+          style={{
+            opacity: Math.max(0.25, mapOpacity * 0.55),
+          }}
+        />
+
+        {imageSrc ? (
+          <img
+            src={imageSrc}
+            alt={mapNormalizedName}
+            draggable={false}
+            onError={handleImageError}
+            className="map-image"
+            style={{
+              opacity: mapOpacity,
+              transform: mapTransform,
+              transformOrigin: "center center",
+            }}
+          />
+        ) : (
+          <div className="map-missing-banner">
+            Mapa não carregado: {candidates.join(", ")}
+          </div>
+        )}
+
+        <svg
+          className="map-overlay-svg"
+          width={radarMode ? radarDiameter : viewportSize.width}
+          height={radarMode ? radarDiameter : viewportSize.height}
+        >
+          {radarMode && (
+            <g className="radar-rings">
+              <circle
+                cx={centerX}
+                cy={centerY}
+                r={radarDiameter * 0.48}
+                fill="none"
+                stroke="rgba(148, 163, 184, 0.25)"
+                strokeWidth={1.5}
+              />
+              <circle
+                cx={centerX}
+                cy={centerY}
+                r={radarDiameter * 0.32}
+                fill="none"
+                stroke="rgba(148, 163, 184, 0.14)"
+                strokeDasharray="4 6"
+              />
+              <circle
+                cx={centerX}
+                cy={centerY}
+                r={radarDiameter * 0.16}
+                fill="none"
+                stroke="rgba(148, 163, 184, 0.12)"
+                strokeDasharray="2 6"
+              />
+              <line
+                x1={centerX}
+                y1={12}
+                x2={centerX}
+                y2={radarDiameter - 12}
+                stroke="rgba(148, 163, 184, 0.14)"
+              />
+              <line
+                x1={12}
+                y1={centerY}
+                x2={radarDiameter - 12}
+                y2={centerY}
+                stroke="rgba(148, 163, 184, 0.14)"
+              />
+            </g>
+          )}
+
+          {markers.map((marker) => {
+            const pt = worldToScreen(marker.x, marker.z);
+            return (
+              <g
+                key={marker.id}
+                transform={`translate(${pt.x}, ${pt.y})`}
+              >
+                <circle
+                  r={radarMode ? 11 : 13}
+                  fill="rgba(255, 183, 3, 0.22)"
+                />
+                <circle
+                  r={6}
+                  fill="#ffb703"
+                  stroke="#0f172a"
+                  strokeWidth={2}
+                />
+                <text
+                  x={11}
+                  y={4}
+                  fill="#fef3c7"
+                  fontSize={11}
+                  fontWeight={600}
+                  style={{
+                    paintOrder: "stroke",
+                    stroke: "rgba(2, 6, 23, 0.92)",
+                    strokeWidth: 3,
+                  }}
+                >
+                  {marker.label.length > 34
+                    ? `${marker.label.slice(0, 34)}…`
+                    : marker.label}
+                </text>
+              </g>
+            );
+          })}
+
+          {position && (
+            <g
+              transform={`translate(${playerScreen.x}, ${playerScreen.y}) rotate(${-position.yaw})`}
+            >
+              <polygon
+                points="0,-16 10,11 0,5 -10,11"
+                fill="#38bdf8"
+                stroke="#082f49"
+                strokeWidth={2}
+              />
+            </g>
+          )}
+
+          {!position && (
+            <circle
+              cx={centerX}
+              cy={centerY}
+              r={5}
+              fill="#fb7185"
+              stroke="#0f172a"
+              strokeWidth={1.5}
+            />
+          )}
+        </svg>
+
+        {radarMode && (
+          <>
+            <div className="radar-cardinal radar-n">N</div>
+            <div className="radar-cardinal radar-e">L</div>
+            <div className="radar-cardinal radar-s">S</div>
+            <div className="radar-cardinal radar-w">O</div>
+          </>
+        )}
+      </div>
+    </div>
   );
 }

@@ -107,14 +107,16 @@ function App() {
   const [maps, setMaps] = useState<MapInfo[]>([]);
   const [tasks, setTasks] = useState<TaskInfo[]>([]);
   const [selectedMap, setSelectedMap] = useState<string>("customs");
-  const [mapOpacity, setMapOpacity] = useState<number>(0.75);
+  const [mapOpacity, setMapOpacity] = useState<number>(0.88);
   const [status, setStatus] = useState<string>("A inicializar...");
   const [viewOffset, setViewOffset] = useState({ x: 0, y: 0 });
-  const [zoom, setZoom] = useState(1);
+  const [zoom, setZoom] = useState(1.35);
   const [followPlayer, setFollowPlayer] = useState(false);
+  const [radarMode, setRadarMode] = useState(true);
+  const [hudOpen, setHudOpen] = useState(false);
   const [windowPreset, setWindowPreset] = useState<WindowPreset>("top-left");
 
-  const [questDrawerOpen, setQuestDrawerOpen] = useState<boolean>(true);
+  const [questDrawerOpen, setQuestDrawerOpen] = useState<boolean>(false);
   const [taskQuery, setTaskQuery] = useState<string>("");
   const [selectedTaskKey, setSelectedTaskKey] = useState<string>("");
 
@@ -140,6 +142,19 @@ function App() {
     return () => {
       unlisten.then((u) => u());
     };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === "h") {
+        setHudOpen((prev) => !prev);
+      } else if (e.key === "Escape") {
+        setHudOpen(false);
+        setQuestDrawerOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
   async function loadData() {
@@ -247,7 +262,7 @@ function App() {
     } else {
       setViewOffset({ x: 0, y: 0 });
     }
-    setZoom(1);
+    setZoom(radarMode ? 1.5 : 1);
   };
 
   const handleFocusFirstMarker = () => {
@@ -273,135 +288,125 @@ function App() {
   };
 
   return (
-    <div
-      className="overlay-root"
-      style={{
-        position: "relative",
-        width: "100vw",
-        height: "100vh",
-        overflow: "hidden",
-        background: "rgba(10, 14, 20, 0.72)",
-        color: "#e5e7eb",
-      }}
-    >
-      <div
-        className="controls"
-        style={{
-          position: "absolute",
-          top: 10,
-          left: 10,
-          right: 10,
-          zIndex: 10,
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: 8,
-          padding: "8px 10px",
-          borderRadius: 8,
-          background: "rgba(15, 23, 42, 0.88)",
-          border: "1px solid rgba(148, 163, 184, 0.25)",
-          backdropFilter: "blur(6px)",
-        }}
-      >
-        <button onClick={handleMock}>Mock Pos</button>
-        <button onClick={() => setZoom((z) => Math.min(6, z * 1.2))}>+</button>
-        <button onClick={() => setZoom((z) => Math.max(0.2, z / 1.2))}>-</button>
-        <button onClick={handleResetView}>Resetar</button>
-        <button onClick={() => setFollowPlayer((v) => !v)}>
-          {followPlayer ? "Seguir: ON" : "Seguir: OFF"}
+    <div className={`overlay-root ${radarMode ? "is-radar" : "is-full"}`}>
+      <div className="hud-corner-triggers">
+        <button
+          className={`hud-chip ${hudOpen ? "is-active" : ""}`}
+          onClick={() => setHudOpen((v) => !v)}
+          title="Atalho: H"
+        >
+          {hudOpen ? "Fechar HUD" : "HUD"}
         </button>
-        <button onClick={() => setQuestDrawerOpen((o) => !o)}>
-          {questDrawerOpen ? "Ocultar Missões" : "Missões"}
+        <button
+          className={`hud-chip ${questDrawerOpen ? "is-active" : ""}`}
+          onClick={() => setQuestDrawerOpen((o) => !o)}
+        >
+          Missões
         </button>
-        <button onClick={() => void loadData()}>Recarregar API</button>
-
-        <select
-          value={windowPreset}
-          onChange={(e) => applyWindowPreset(e.target.value as WindowPreset)}
-          title="Posição da janela"
-        >
-          <option value="top-left">Janela: Topo Esq.</option>
-          <option value="top-right">Janela: Topo Dir.</option>
-          <option value="center">Janela: Centro</option>
-          <option value="bottom-left">Janela: Baixo Esq.</option>
-          <option value="bottom-right">Janela: Baixo Dir.</option>
-        </select>
-
-        <select
-          value={selectedMap}
-          onChange={(e) => setSelectedMap(e.target.value)}
-        >
-          {mapOptions.map((m) => (
-            <option
-              key={m.normalizedName || m.name}
-              value={m.normalizedName || m.name}
-            >
-              {m.name}
-            </option>
-          ))}
-        </select>
-
-        <label
-          className="opacity-control"
-          style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}
-        >
-          Opacidade {Math.round(mapOpacity * 100)}%
-          <input
-            type="range"
-            min={0.1}
-            max={1}
-            step={0.05}
-            value={mapOpacity}
-            onChange={(e) => setMapOpacity(Number(e.target.value))}
-          />
-        </label>
-
-        <div className="pos-info" style={{ fontSize: 12, marginLeft: "auto" }}>
-          {position
-            ? `X: ${position.x.toFixed(1)}, Z: ${position.z.toFixed(1)}, Yaw: ${position.yaw.toFixed(0)}°`
-            : "Sem posição"}
-        </div>
-
-        <div className="status-info" style={{ fontSize: 12, opacity: 0.85 }}>
-          {status || "Sem estado"}
-        </div>
       </div>
 
+      {hudOpen && (
+        <header className="hud-popover">
+          <div className="hud-row">
+            <button
+              className={`hud-btn ${radarMode ? "is-active" : ""}`}
+              onClick={() => setRadarMode((v) => !v)}
+            >
+              {radarMode ? "Radar" : "Mapa"}
+            </button>
+            <button
+              className={`hud-btn ${followPlayer ? "is-active" : ""}`}
+              onClick={() => setFollowPlayer((v) => !v)}
+            >
+              {followPlayer ? "Seguir ON" : "Seguir OFF"}
+            </button>
+            <button className="hud-btn" onClick={handleResetView}>
+              Centralizar
+            </button>
+          </div>
+
+          <div className="hud-row">
+            <select
+              className="hud-select"
+              value={selectedMap}
+              onChange={(e) => setSelectedMap(e.target.value)}
+            >
+              {mapOptions.map((m) => (
+                <option
+                  key={m.normalizedName || m.name}
+                  value={m.normalizedName || m.name}
+                >
+                  {m.name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              className="hud-select"
+              value={windowPreset}
+              onChange={(e) => applyWindowPreset(e.target.value as WindowPreset)}
+              title="Posição da janela"
+            >
+              <option value="top-left">Topo Esq.</option>
+              <option value="top-right">Topo Dir.</option>
+              <option value="center">Centro</option>
+              <option value="bottom-left">Baixo Esq.</option>
+              <option value="bottom-right">Baixo Dir.</option>
+            </select>
+          </div>
+
+          <label className="hud-opacity">
+            <span>Opacidade {Math.round(mapOpacity * 100)}%</span>
+            <input
+              type="range"
+              min={0.25}
+              max={1}
+              step={0.05}
+              value={mapOpacity}
+              onChange={(e) => setMapOpacity(Number(e.target.value))}
+            />
+          </label>
+
+          <div className="hud-row">
+            <button
+              className="hud-btn"
+              onClick={() => setZoom((z) => Math.min(6, z * 1.2))}
+            >
+              Zoom +
+            </button>
+            <button
+              className="hud-btn"
+              onClick={() => setZoom((z) => Math.max(0.25, z / 1.2))}
+            >
+              Zoom -
+            </button>
+            <button className="hud-btn" onClick={handleMock}>
+              Mock
+            </button>
+            <button className="hud-btn" onClick={() => void loadData()}>
+              Sync
+            </button>
+          </div>
+
+          <div className="hud-meta">
+            <span>
+              {position
+                ? `X ${position.x.toFixed(0)} · Z ${position.z.toFixed(0)} · ${position.yaw.toFixed(0)}°`
+                : "Sem posição · F9 click-through"}
+            </span>
+            <span className="hud-status-line">{status}</span>
+          </div>
+        </header>
+      )}
+
       {questDrawerOpen && (
-        <aside
-          style={{
-            position: "absolute",
-            top: 84,
-            right: 10,
-            bottom: 10,
-            width: 310,
-            minHeight: 0,
-            zIndex: 9,
-            display: "flex",
-            flexDirection: "column",
-            gap: 8,
-            padding: 10,
-            borderRadius: 8,
-            background: "rgba(15, 23, 42, 0.92)",
-            border: "1px solid rgba(148, 163, 184, 0.25)",
-            backdropFilter: "blur(6px)",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexShrink: 0,
-            }}
-          >
-            <strong style={{ fontSize: 13 }}>
-              Missões ({filteredTasks.length})
-            </strong>
+        <aside className="quest-drawer">
+          <div className="quest-drawer-head">
+            <strong>Missões ({filteredTasks.length})</strong>
             {activeTask && (
               <button
+                className="hud-btn hud-btn--sm"
                 onClick={() => setSelectedTaskKey("")}
-                style={{ fontSize: 11, padding: "2px 6px" }}
               >
                 Limpar
               </button>
@@ -410,60 +415,32 @@ function App() {
 
           <input
             type="text"
+            className="quest-search"
             placeholder="Buscar missão ou trader..."
             value={taskQuery}
             onChange={(e) => setTaskQuery(e.target.value)}
-            style={{
-              flexShrink: 0,
-              padding: "6px 8px",
-              borderRadius: 6,
-              border: "1px solid rgba(148, 163, 184, 0.3)",
-              background: "rgba(2, 6, 23, 0.7)",
-              color: "#f8fafc",
-              fontSize: 12,
-            }}
           />
 
           {activeTask && (
-            <div
-              style={{
-                flexShrink: 0,
-                padding: 8,
-                borderRadius: 6,
-                background: "rgba(255, 183, 3, 0.12)",
-                border: "1px solid rgba(255, 183, 3, 0.35)",
-                fontSize: 12,
-              }}
-            >
-              <div style={{ fontWeight: 600, color: "#fde68a" }}>
-                {activeTask.name}
-              </div>
-              <div style={{ marginTop: 4, opacity: 0.9 }}>
+            <div className="quest-active-card">
+              <div className="quest-active-title">{activeTask.name}</div>
+              <div className="quest-active-meta">
                 {activeMarkers.length > 0
                   ? `${activeMarkers.length} ponto(s) no mapa`
-                  : "Sem coordenadas neste payload da API"}
+                  : "Sem coordenadas neste payload"}
               </div>
               {activeMarkers.length > 0 && (
                 <button
+                  className="hud-btn hud-btn--sm"
                   onClick={handleFocusFirstMarker}
-                  style={{ marginTop: 6, fontSize: 11, padding: "3px 8px" }}
                 >
-                  Centralizar no objetivo
+                  Focar objetivo
                 </button>
               )}
             </div>
           )}
 
-          <div
-            style={{
-              flex: 1,
-              minHeight: 0,
-              overflowY: "auto",
-              display: "flex",
-              flexDirection: "column",
-              gap: 4,
-            }}
-          >
+          <div className="quest-list">
             {filteredTasks.slice(0, 150).map((task, idx) => {
               const key = task.id ?? `${task.name}-${idx}`;
               const isSelected = key === selectedTaskKey;
@@ -471,33 +448,17 @@ function App() {
                 <button
                   key={key}
                   onClick={() => setSelectedTaskKey(isSelected ? "" : key)}
-                  style={{
-                    flexShrink: 0,
-                    textAlign: "left",
-                    padding: "7px 8px",
-                    borderRadius: 6,
-                    border: isSelected
-                      ? "1px solid #ffb703"
-                      : "1px solid rgba(148, 163, 184, 0.15)",
-                    background: isSelected
-                      ? "rgba(255, 183, 3, 0.18)"
-                      : "rgba(30, 41, 59, 0.65)",
-                    color: "#f1f5f9",
-                    fontSize: 12,
-                    cursor: "pointer",
-                  }}
+                  className={`quest-item ${isSelected ? "is-selected" : ""}`}
                 >
-                  <div>{task.name}</div>
+                  <div className="quest-item-title">{task.name}</div>
                   {task.trader?.name && (
-                    <div style={{ fontSize: 11, opacity: 0.7 }}>
-                      {task.trader.name}
-                    </div>
+                    <div className="quest-item-trader">{task.trader.name}</div>
                   )}
                 </button>
               );
             })}
             {filteredTasks.length === 0 && (
-              <div style={{ fontSize: 12, opacity: 0.7, padding: 8 }}>
+              <div className="quest-empty">
                 Nenhuma missão encontrada para esse filtro.
               </div>
             )}
@@ -515,6 +476,7 @@ function App() {
         mapNormalizedName={selectedMap}
         mapOpacity={mapOpacity}
         markers={activeMarkers}
+        radarMode={radarMode}
       />
     </div>
   );
