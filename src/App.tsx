@@ -1,177 +1,140 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { MapCanvas } from "./components/MapCanvas";
+import { fetchTarkovData } from "./services/tarkovApi";
+import { MapInfo, PlayerPosition, TaskInfo } from "./types";
 import "./App.css";
 
-interface PlayerPosition {
-  x: number;
-  y: number;
-  z: number;
-  yaw: number;
-  filename: string;
-}
-
-interface MapData {
-  name: string;
-  normalizedName: string;
-}
-
-interface TaskObjective {
-  type: string;
-  maps: MapData[];
-  location: {
-    x: number;
-    y: number;
-    z: number;
-  } | null;
-}
-
-interface Task {
-  name: string;
-  objectives: TaskObjective[];
-}
-
-const TARKOV_DEV_API = "https://api.tarkov.dev/graphql";
+const FALLBACK_MAPS: MapInfo[] = [
+  { name: "Customs", normalizedName: "customs" },
+  { name: "Woods", normalizedName: "woods" },
+  { name: "Interchange", normalizedName: "interchange" },
+  { name: "Reserve", normalizedName: "reserve" },
+  { name: "Shoreline", normalizedName: "shoreline" },
+  { name: "Lighthouse", normalizedName: "lighthouse" },
+  { name: "Streets of Tarkov", normalizedName: "streets-of-tarkov" },
+  { name: "Ground Zero", normalizedName: "ground-zero" },
+  { name: "Factory", normalizedName: "factory" },
+];
 
 function App() {
   const [position, setPosition] = useState<PlayerPosition | null>(null);
-  const [tasks, setTasks] = useState<Task[]>([]);
+  const [maps, setMaps] = useState<MapInfo[]>([]);
+  const [tasks, setTasks] = useState<TaskInfo[]>([]);
+  const [selectedMap, setSelectedMap] = useState<string>("customs");
+  const [mapOpacity, setMapOpacity] = useState<number>(0.75);
+  const [status, setStatus] = useState<string>("A inicializar...");
   const [viewOffset, setViewOffset] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  const mapOptions: MapInfo[] = maps.length > 0 ? maps : FALLBACK_MAPS;
 
   useEffect(() => {
     const unlisten = listen<PlayerPosition>("player-position", (event) => {
       setPosition(event.payload);
-      // Auto-center on player
-      setViewOffset({ x: -event.payload.x, y: event.payload.z });
+      setViewOffset({
+        x: -event.payload.x,
+        y: event.payload.z,
+      });
+      setStatus(`Posição atualizada (${event.payload.filename ?? "evento"})`);
     });
 
-    fetchTasks();
+    loadData();
 
     return () => {
       unlisten.then((u) => u());
     };
   }, []);
 
-  async function fetchTasks() {
-    const query = `
-    {
-      tasks {
-        name
-        objectives {
-          type
-          maps {
-            name
-            normalizedName
-          }
-          location {
-            x
-            y
-            z
-          }
-        }
-      }
-    }
-    `;
-
+  async function loadData() {
     try {
-      const response = await fetch(TARKOV_DEV_API, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query }),
-      });
-      const result = await response.json();
-      setTasks(result.data.tasks);
-    } catch (error) {
-      console.error("Error fetching tasks:", error);
+      setStatus("A carregar dados de json.tarkov.dev...");
+      const data = await fetchTarkovData();
+      setMaps(data.maps);
+      setTasks(data.tasks);
+
+      if (data.maps.length > 0) {
+        const firstMap = data.maps[0].normalizedName || data.maps[0].name;
+        setSelectedMap((current) => current || firstMap);
+      }
+
+      setStatus(
+        `API OK: ${data.maps.length} mapas, ${data.tasks.length} missões`
+      );
+    } catch (err) {
+      console.error("Erro ao carregar API JSON:", err);
+      setStatus(
+        `Erro API: ${err instanceof Error ? err.message : String(err)}`
+      );
     }
-  }
-
-  useEffect(() => {
-    drawMap();
-  }, [position, tasks, viewOffset, zoom]);
-
-  function drawMap() {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    
-    const centerX = canvas.width / 2;
-    const centerY = canvas.height / 2;
-
-    ctx.save();
-    ctx.translate(centerX, centerY);
-    ctx.scale(zoom, zoom);
-    ctx.translate(viewOffset.x, viewOffset.y);
-
-    // Draw Grid
-    ctx.strokeStyle = "#333";
-    ctx.lineWidth = 1 / zoom;
-    for (let i = -2000; i <= 2000; i += 100) {
-      ctx.beginPath();
-      ctx.moveTo(i, -2000);
-      ctx.lineTo(i, 2000);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(-2000, i);
-      ctx.lineTo(2000, i);
-      ctx.stroke();
-    }
-
-    // Draw Objectives
-    tasks.forEach(task => {
-      task.objectives.forEach(obj => {
-        if (obj.location) {
-          ctx.fillStyle = "rgba(255, 255, 0, 0.6)";
-          ctx.beginPath();
-          ctx.arc(obj.location.x, obj.location.z, 5 / zoom, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      });
-    });
-
-    // Draw Player
-    if (position) {
-      ctx.save();
-      ctx.translate(position.x, -position.z); // Map Z is usually inverted or different coord system
-      ctx.rotate((position.yaw * Math.PI) / 180);
-      
-      ctx.fillStyle = "#00ff00";
-      ctx.beginPath();
-      ctx.moveTo(0, -10 / zoom);
-      ctx.lineTo(7 / zoom, 10 / zoom);
-      ctx.lineTo(-7 / zoom, 10 / zoom);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-
-    ctx.restore();
   }
 
   const handleMock = async () => {
-    await invoke("create_mock_screenshot");
+    try {
+      setStatus("A gerar screenshot mock...");
+      await invoke("create_mock_screenshot");
+      setStatus((prev) =>
+        prev === "A gerar screenshot mock..." ? "Mock criado (aguardando evento...)" : prev
+      );
+    } catch (err) {
+      console.error("Erro no create_mock_screenshot:", err);
+      setStatus(`Erro no mock: ${String(err)}`);
+    }
   };
 
   return (
     <div className="overlay-root">
       <div className="controls">
         <button onClick={handleMock}>Mock Pos</button>
-        <button onClick={() => setZoom(z => z * 1.2)}>Zoom In</button>
-        <button onClick={() => setZoom(z => z / 1.2)}>Zoom Out</button>
+        <button onClick={() => setZoom((z) => z * 1.2)}>Zoom In</button>
+        <button onClick={() => setZoom((z) => z / 1.2)}>Zoom Out</button>
+        <button onClick={loadData}>Recarregar API</button>
+
+        <select
+          value={selectedMap}
+          onChange={(e) => setSelectedMap(e.target.value)}
+        >
+          {mapOptions.map((m) => (
+            <option
+              key={m.normalizedName || m.name}
+              value={m.normalizedName || m.name}
+            >
+              {m.name}
+            </option>
+          ))}
+        </select>
+
+        <label className="opacity-control">
+          Opacidade: {Math.round(mapOpacity * 100)}%
+          <input
+            type="range"
+            min={0.1}
+            max={1}
+            step={0.05}
+            value={mapOpacity}
+            onChange={(e) => setMapOpacity(Number(e.target.value))}
+          />
+        </label>
+
         <div className="pos-info">
-          {position ? `X: ${position.x.toFixed(1)}, Z: ${position.z.toFixed(1)}, Yaw: ${position.yaw.toFixed(0)}°` : "No Position"}
+          {position
+            ? `X: ${position.x.toFixed(1)}, Z: ${position.z.toFixed(1)}, Yaw: ${position.yaw.toFixed(0)}°`
+            : "Sem posição"}
         </div>
+
+        <div className="status-info">{status}</div>
+        {tasks.length > 0 && (
+          <div className="maps-count">{tasks.length} missões carregadas</div>
+        )}
       </div>
-      <canvas 
-        ref={canvasRef} 
-        width={window.innerWidth} 
-        height={window.innerHeight}
-        className="map-canvas"
+
+      <MapCanvas
+        position={position}
+        viewOffset={viewOffset}
+        zoom={zoom}
+        mapNormalizedName={selectedMap}
+        mapOpacity={mapOpacity}
       />
     </div>
   );

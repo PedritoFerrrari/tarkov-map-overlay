@@ -1,0 +1,181 @@
+import { useEffect, useRef, useState } from "react";
+import { PlayerPosition } from "../types";
+
+interface MapCanvasProps {
+  position: PlayerPosition | null;
+  viewOffset: { x: number; y: number };
+  zoom: number;
+  mapNormalizedName?: string;
+  mapOpacity?: number;
+}
+
+function buildMapCandidates(rawName: string): string[] {
+  const trimmed = rawName.trim();
+  const lower = trimmed.toLowerCase();
+  const pascal = lower
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join("");
+  const camel = pascal ? pascal.charAt(0).toLowerCase() + pascal.slice(1) : "";
+  const capitalized = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+
+  const nameVariants = Array.from(
+    new Set([trimmed, lower, capitalized, camel, pascal].filter(Boolean))
+  );
+
+  const extensions = ["svg", "png"];
+  const candidates: string[] = [];
+
+  for (const name of nameVariants) {
+    for (const ext of extensions) {
+      candidates.push(`/maps/${name}.${ext}`);
+    }
+  }
+
+  return candidates;
+}
+
+export function MapCanvas({
+  position,
+  viewOffset,
+  zoom,
+  mapNormalizedName,
+  mapOpacity = 0.75,
+}: MapCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [mapImg, setMapImg] = useState<HTMLImageElement | null>(null);
+  const [mapError, setMapError] = useState<string | null>(null);
+  const [size, setSize] = useState({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  });
+
+  useEffect(() => {
+    const handleResize = () => {
+      setSize({ width: window.innerWidth, height: window.innerHeight });
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+  useEffect(() => {
+    if (!mapNormalizedName) {
+      setMapImg(null);
+      setMapError(null);
+      return;
+    }
+
+    let cancelled = false;
+    const candidates = buildMapCandidates(mapNormalizedName);
+
+    const tryLoad = (index: number) => {
+      if (cancelled || index >= candidates.length) {
+        if (!cancelled) {
+          setMapImg(null);
+          setMapError(`Mapa não carregado: ${candidates.slice(0, 4).join(", ")}`);
+        }
+        return;
+      }
+
+      const img = new Image();
+      img.onload = () => {
+        if (!cancelled) {
+          setMapImg(img);
+          setMapError(null);
+        }
+      };
+      img.onerror = () => tryLoad(index + 1);
+      img.src = candidates[index];
+    };
+
+    tryLoad(0);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mapNormalizedName]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    const centerX = canvas.width / 2;
+    const centerY = canvas.height / 2;
+
+    ctx.save();
+    ctx.translate(centerX, centerY);
+    ctx.scale(zoom, zoom);
+    ctx.translate(viewOffset.x, viewOffset.y);
+
+    // Grade de referência (útil para calibrar escala e centro)
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
+    ctx.lineWidth = 1 / zoom;
+    for (let i = -2000; i <= 2000; i += 100) {
+      ctx.beginPath();
+      ctx.moveTo(i, -2000);
+      ctx.lineTo(i, 2000);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(-2000, i);
+      ctx.lineTo(2000, i);
+      ctx.stroke();
+    }
+
+    // Imagem do mapa (se encontrada em public/maps/)
+    if (mapImg) {
+      ctx.save();
+      ctx.globalAlpha = mapOpacity;
+      const drawW = mapImg.naturalWidth || mapImg.width || 2000;
+      const drawH = mapImg.naturalHeight || mapImg.height || 2000;
+      ctx.drawImage(mapImg, -drawW / 2, -drawH / 2, drawW, drawH);
+      ctx.restore();
+    }
+
+    // Origem (0, 0) em vermelho para referência visual
+    ctx.fillStyle = "rgba(255, 80, 80, 0.85)";
+    ctx.beginPath();
+    ctx.arc(0, 0, 6 / zoom, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Marcador do jogador (seta verde com yaw)
+    if (position) {
+      ctx.save();
+      ctx.translate(position.x, -position.z);
+      ctx.rotate((position.yaw * Math.PI) / 180);
+
+      ctx.fillStyle = "#00ff66";
+      ctx.beginPath();
+      ctx.moveTo(0, -12 / zoom);
+      ctx.lineTo(8 / zoom, 10 / zoom);
+      ctx.lineTo(-8 / zoom, 10 / zoom);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.restore();
+
+    if (mapError) {
+      ctx.fillStyle = "rgba(0, 0, 0, 0.75)";
+      ctx.fillRect(12, canvas.height - 44, Math.min(canvas.width - 24, 620), 32);
+      ctx.fillStyle = "#ff8080";
+      ctx.font = "13px monospace";
+      ctx.fillText(mapError, 20, canvas.height - 23);
+    }
+  }, [position, viewOffset, zoom, mapImg, mapError, mapOpacity, size]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={size.width}
+      height={size.height}
+      className="map-canvas"
+    />
+  );
+}
