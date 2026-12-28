@@ -28,44 +28,46 @@ const FALLBACK_MAPS: MapInfo[] = [
   { name: "Streets of Tarkov", normalizedName: "streets-of-tarkov" },
   { name: "Ground Zero", normalizedName: "ground-zero" },
   { name: "Factory", normalizedName: "factory" },
+  { name: "Labs", normalizedName: "labs" },
 ];
 
-function normalizeKey(value?: string): string {
-  return (value ?? "").trim().toLowerCase().replace(/[^a-z0-9]/g, "");
-}
+const BSG_MAP_ID_TO_NORM: Record<string, string> = {
+  "55f2d3fd4bdc2dd4048b4561": "customs",
+  "56f40101d2720b2a4d8b45d6": "woods",
+  "5714dbc024597771384a510d": "interchange",
+  "5704cf61d2720bac5b8b4567": "reserve",
+  "5704cfbe2d77716b6268b4567": "shoreline",
+  "5704e554d2720bac5b8b456e": "lighthouse",
+  "5714dc342459777137212e12": "streets-of-tarkov",
+  "65b8d6f5c4175c71770c76e8": "ground-zero",
+  "559472764bdc2d8a408b457d": "factory",
+  "566abbc64bdc2d92178b4576": "labs",
+};
 
-function taskMatchesMap(task: TaskInfo, selectedMap: string): boolean {
-  const target = normalizeKey(selectedMap);
-  if (!target) return true;
-
-  if (normalizeKey(task.map?.normalizedName ?? task.map?.name) === target) {
-    return true;
+function normalizeMapKey(value?: string): string {
+  if (!value) return "";
+  const trimmed = value.trim().toLowerCase();
+  if (BSG_MAP_ID_TO_NORM[trimmed]) {
+    return BSG_MAP_ID_TO_NORM[trimmed];
   }
-
-  return (task.objectives ?? []).some((obj) => {
-    const inMaps = (obj.maps ?? []).some(
-      (m) => normalizeKey(m.normalizedName ?? m.name) === target
-    );
-    const inZones = (obj.zones ?? []).some(
-      (z) => normalizeKey(z.map?.normalizedName ?? z.map?.name) === target
-    );
-    const inLocs = (obj.possibleLocations ?? []).some(
-      (l) => normalizeKey(l.map?.normalizedName ?? l.map?.name) === target
-    );
-    return inMaps || inZones || inLocs;
-  });
+  return trimmed.replace(/[^a-z0-9]/g, "");
 }
 
-function extractTaskMarkers(task: TaskInfo | null, selectedMap: string): MapMarker[] {
+function extractTaskMarkers(
+  task: TaskInfo | null,
+  selectedMap: string
+): MapMarker[] {
   if (!task) return [];
-  const target = normalizeKey(selectedMap);
+  const target = normalizeMapKey(selectedMap);
   const markers: MapMarker[] = [];
 
   (task.objectives ?? []).forEach((obj, idx) => {
     const baseLabel = obj.description || `Objetivo ${idx + 1}`;
 
     (obj.zones ?? []).forEach((zone, zIdx) => {
-      const zoneMapKey = normalizeKey(zone.map?.normalizedName ?? zone.map?.name);
+      const zoneMapKey = normalizeMapKey(
+        zone.map?.normalizedName ?? zone.map?.name
+      );
       if (zoneMapKey && zoneMapKey !== target) return;
 
       if (zone.position) {
@@ -80,7 +82,9 @@ function extractTaskMarkers(task: TaskInfo | null, selectedMap: string): MapMark
     });
 
     (obj.possibleLocations ?? []).forEach((loc, lIdx) => {
-      const locMapKey = normalizeKey(loc.map?.normalizedName ?? loc.map?.name);
+      const locMapKey = normalizeMapKey(
+        loc.map?.normalizedName ?? loc.map?.name
+      );
       if (locMapKey && locMapKey !== target) return;
 
       (loc.positions ?? []).forEach((pos, pIdx) => {
@@ -110,9 +114,7 @@ function App() {
   const [followPlayer, setFollowPlayer] = useState(false);
   const [windowPreset, setWindowPreset] = useState<WindowPreset>("top-left");
 
-  // Missões e layout
   const [questDrawerOpen, setQuestDrawerOpen] = useState<boolean>(true);
-  const [onlyCurrentMapTasks, setOnlyCurrentMapTasks] = useState<boolean>(true);
   const [taskQuery, setTaskQuery] = useState<string>("");
   const [selectedTaskKey, setSelectedTaskKey] = useState<string>("");
 
@@ -133,7 +135,7 @@ function App() {
       setStatus(`Posição atualizada (${event.payload.filename ?? "evento"})`);
     });
 
-    loadData();
+    void loadData();
 
     return () => {
       unlisten.then((u) => u());
@@ -142,40 +144,49 @@ function App() {
 
   async function loadData() {
     try {
-      setStatus("A carregar dados de json.tarkov.dev...");
+      setStatus("A carregar dados da API Tarkov...");
       const data = await fetchTarkovData();
-      setMaps(data.maps);
+      const validMaps = data.maps.length > 0 ? data.maps : FALLBACK_MAPS;
+      setMaps(validMaps);
       setTasks(data.tasks);
 
-      if (data.maps.length > 0) {
-        const firstMap = data.maps[0].normalizedName || data.maps[0].name;
-        setSelectedMap((current) => current || firstMap);
-      }
+      setSelectedMap((current) => {
+        const currentKey = normalizeMapKey(current);
+        const exists = validMaps.some(
+          (m) => normalizeMapKey(m.normalizedName ?? m.name) === currentKey
+        );
+        if (exists) return current;
+        const customs = validMaps.find(
+          (m) => normalizeMapKey(m.normalizedName ?? m.name) === "customs"
+        );
+        return (
+          customs?.normalizedName ||
+          validMaps[0]?.normalizedName ||
+          "customs"
+        );
+      });
 
+      const detail = data.error ? ` — ${data.error}` : "";
       setStatus(
-        `API OK: ${data.maps.length} mapas, ${data.tasks.length} missões`
+        `API [${data.source}]: ${validMaps.length} mapas, ${data.tasks.length} missões${detail}`
       );
     } catch (err) {
-      console.error("Erro ao carregar API JSON:", err);
-      setStatus(
-        `Erro API: ${err instanceof Error ? err.message : String(err)}`
-      );
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("Erro ao carregar API:", err);
+      setStatus(`Erro API: ${msg || "desconhecido"}`);
     }
   }
 
   const filteredTasks = useMemo(() => {
     const query = taskQuery.trim().toLowerCase();
     return tasks.filter((task) => {
-      if (onlyCurrentMapTasks && !taskMatchesMap(task, selectedMap)) {
-        return false;
-      }
       if (!query) return true;
       const trader = task.trader?.name?.toLowerCase() ?? "";
       return (
         task.name.toLowerCase().includes(query) || trader.includes(query)
       );
     });
-  }, [tasks, onlyCurrentMapTasks, selectedMap, taskQuery]);
+  }, [tasks, taskQuery]);
 
   const activeTask = useMemo(() => {
     if (!selectedTaskKey) return null;
@@ -198,7 +209,7 @@ function App() {
       const margin = 16;
 
       if (!monitor) {
-        setStatus("Monitor não detectado para posicionar janela.");
+        setStatus("Monitor não detetado para posicionar janela.");
         return;
       }
 
@@ -252,7 +263,7 @@ function App() {
       await invoke("create_mock_screenshot");
       setStatus((prev) =>
         prev === "A gerar screenshot mock..."
-          ? "Mock criado (aguardando evento...)"
+          ? "Mock criado (a aguardar evento...)"
           : prev
       );
     } catch (err) {
@@ -273,7 +284,6 @@ function App() {
         color: "#e5e7eb",
       }}
     >
-      {/* Barra superior compacta */}
       <div
         className="controls"
         style={{
@@ -294,12 +304,8 @@ function App() {
         }}
       >
         <button onClick={handleMock}>Mock Pos</button>
-        <button onClick={() => setZoom((z) => Math.min(6, z * 1.2))}>
-          +
-        </button>
-        <button onClick={() => setZoom((z) => Math.max(0.2, z / 1.2))}>
-          -
-        </button>
+        <button onClick={() => setZoom((z) => Math.min(6, z * 1.2))}>+</button>
+        <button onClick={() => setZoom((z) => Math.max(0.2, z / 1.2))}>-</button>
         <button onClick={handleResetView}>Resetar</button>
         <button onClick={() => setFollowPlayer((v) => !v)}>
           {followPlayer ? "Seguir: ON" : "Seguir: OFF"}
@@ -307,7 +313,7 @@ function App() {
         <button onClick={() => setQuestDrawerOpen((o) => !o)}>
           {questDrawerOpen ? "Ocultar Missões" : "Missões"}
         </button>
-        <button onClick={loadData}>Recarregar API</button>
+        <button onClick={() => void loadData()}>Recarregar API</button>
 
         <select
           value={windowPreset}
@@ -357,32 +363,41 @@ function App() {
         </div>
 
         <div className="status-info" style={{ fontSize: 12, opacity: 0.85 }}>
-          {status}
+          {status || "Sem estado"}
         </div>
       </div>
 
-      {/* Painel lateral de filtro e localização de missões */}
       {questDrawerOpen && (
         <aside
           style={{
             position: "absolute",
-            top: 66,
+            top: 84,
             right: 10,
             bottom: 10,
-            width: 300,
+            width: 310,
+            minHeight: 0,
             zIndex: 9,
             display: "flex",
             flexDirection: "column",
             gap: 8,
             padding: 10,
             borderRadius: 8,
-            background: "rgba(15, 23, 42, 0.88)",
+            background: "rgba(15, 23, 42, 0.92)",
             border: "1px solid rgba(148, 163, 184, 0.25)",
             backdropFilter: "blur(6px)",
           }}
         >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <strong style={{ fontSize: 13 }}>Missões ({filteredTasks.length})</strong>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexShrink: 0,
+            }}
+          >
+            <strong style={{ fontSize: 13 }}>
+              Missões ({filteredTasks.length})
+            </strong>
             {activeTask && (
               <button
                 onClick={() => setSelectedTaskKey("")}
@@ -399,6 +414,7 @@ function App() {
             value={taskQuery}
             onChange={(e) => setTaskQuery(e.target.value)}
             style={{
+              flexShrink: 0,
               padding: "6px 8px",
               borderRadius: 6,
               border: "1px solid rgba(148, 163, 184, 0.3)",
@@ -408,18 +424,10 @@ function App() {
             }}
           />
 
-          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
-            <input
-              type="checkbox"
-              checked={onlyCurrentMapTasks}
-              onChange={(e) => setOnlyCurrentMapTasks(e.target.checked)}
-            />
-            Apenas mapa atual ({selectedMap})
-          </label>
-
           {activeTask && (
             <div
               style={{
+                flexShrink: 0,
                 padding: 8,
                 borderRadius: 6,
                 background: "rgba(255, 183, 3, 0.12)",
@@ -449,13 +457,14 @@ function App() {
           <div
             style={{
               flex: 1,
+              minHeight: 0,
               overflowY: "auto",
               display: "flex",
               flexDirection: "column",
               gap: 4,
             }}
           >
-            {filteredTasks.map((task, idx) => {
+            {filteredTasks.slice(0, 150).map((task, idx) => {
               const key = task.id ?? `${task.name}-${idx}`;
               const isSelected = key === selectedTaskKey;
               return (
@@ -463,6 +472,7 @@ function App() {
                   key={key}
                   onClick={() => setSelectedTaskKey(isSelected ? "" : key)}
                   style={{
+                    flexShrink: 0,
                     textAlign: "left",
                     padding: "7px 8px",
                     borderRadius: 6,

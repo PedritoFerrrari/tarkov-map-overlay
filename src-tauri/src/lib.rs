@@ -17,8 +17,6 @@ struct PlayerPosition {
 }
 
 fn parse_screenshot_filename(filename: &str) -> Option<PlayerPosition> {
-    // Format: YYYY-MM-DD[HH-MM]_x, y, z_qx, qy, qz, qw.png
-    // Example: 2023-10-27[12-00]_-100.5, 50.0, 200.2_0.0, 0.707, 0.0, 0.707.png
     let re = Regex::new(
         r".*?_([\d.-]+), ([\d.-]+), ([\d.-]+)_([\d.-]+), ([\d.-]+), ([\d.-]+), ([\d.-]+)\.png$",
     )
@@ -33,8 +31,6 @@ fn parse_screenshot_filename(filename: &str) -> Option<PlayerPosition> {
     let qz = caps[6].parse::<f64>().ok()?;
     let qw = caps[7].parse::<f64>().ok()?;
 
-    // Calculate yaw (rotation around Y axis) from quaternion
-    // Standard formula for Y-up: atan2(2*(qy*qw + qx*qz), 1 - 2*(qy*qy + qz*qz))
     let yaw = (2.0 * (qy * qw + qx * qz)).atan2(1.0 - 2.0 * (qy * qy + qz * qz));
     let yaw_deg = yaw.to_degrees();
 
@@ -71,32 +67,82 @@ fn create_mock_screenshot(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+async fn get_json_with_fallback(
+    client: &reqwest::Client,
+    urls: &[&str],
+) -> Result<serde_json::Value, String> {
+    let mut last_err = String::new();
+
+    for url in urls {
+        match client.get(*url).send().await {
+            Ok(res) => {
+                let status = res.status();
+                if !status.is_success() {
+                    last_err = format!("HTTP {} em {}", status, url);
+                    continue;
+                }
+                match res.json::<serde_json::Value>().await {
+                    Ok(val) => return Ok(val),
+                    Err(e) => last_err = format!("JSON inválido em {}: {}", url, e),
+                }
+            }
+            Err(e) => last_err = format!("Falha em {}: {}", url, e),
+        }
+    }
+
+    Err(last_err)
+}
+
+async fn fetch_mode_dataset(
+    client: &reqwest::Client,
+    endpoint: &str,
+    default_val: serde_json::Value,
+) -> serde_json::Value {
+    let u1 = format!("https://json.tarkov.dev/regular/{}", endpoint);
+    let u2 = format!("https://json.tarkov.dev/pve/{}", endpoint);
+    let u3 = format!("https://json.tarkov.dev/season/{}", endpoint);
+    let u4 = format!("https://json.tarkov.dev/regular/{}.json", endpoint);
+    let u5 = format!("https://json.tarkov.dev/pve/{}.json", endpoint);
+
+    get_json_with_fallback(client, &[&u1, &u2, &u3, &u4, &u5])
+        .await
+        .unwrap_or(default_val)
+}
+
 #[tauri::command]
 async fn fetch_tarkov_data() -> Result<serde_json::Value, String> {
     let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(20))
+        .user_agent("tarkov-map-overlay/0.1.0")
         .build()
         .map_err(|e| e.to_string())?;
 
-    let body = serde_json::json!({
-        "query": "{ maps { name normalizedName } tasks { id name trader { name } map { name normalizedName } objectives { id description type maps { name normalizedName } } } }"
-    });
+    let maps_val = fetch_mode_dataset(&client, "maps", serde_json::json!({})).await;
+    let tasks_val = get_json_with_fallback(
+        &client,
+        &[
+            "https://json.tarkov.dev/regular/tasks",
+            "https://json.tarkov.dev/pve/tasks",
+            "https://json.tarkov.dev/season/tasks",
+            "https://json.tarkov.dev/regular/tasks.json",
+            "https://json.tarkov.dev/pve/tasks.json",
+        ],
+    )
+    .await?;
 
-    let res = client
-        .post("https://api.tarkov.dev/graphql")
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+    let tasks_en = fetch_mode_dataset(&client, "tasks_en", serde_json::json!({})).await;
+    let traders_en = fetch_mode_dataset(&client, "traders_en", serde_json::json!({})).await;
+    let maps_en = fetch_mode_dataset(&client, "maps_en", serde_json::json!({})).await;
 
-    let status = res.status();
-    if !status.is_success() {
-        return Err(format!("HTTP {}", status));
-    }
-
-    res.json::<serde_json::Value>()
-        .await
-        .map_err(|e| e.to_string())
+    Ok(serde_json::json!({
+        "data": {
+            "maps": maps_val,
+            "tasks": tasks_val,
+            "tasks_en": tasks_en,
+            "traders_en": traders_en,
+            "maps_en": maps_en
+        }
+    }))
 }
 
 fn get_screenshot_dir() -> PathBuf {
@@ -108,7 +154,6 @@ fn get_screenshot_dir() -> PathBuf {
         }
     }
 
-    // Fallback to local mock directory
     let mut path = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     path.push("mock_screenshots");
     if !path.exists() {
@@ -142,8 +187,6 @@ pub fn setup_watcher(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> 
     })?;
 
     watcher.watch(&screenshot_dir, RecursiveMode::NonRecursive)?;
-
-    // Keep watcher alive for the lifetime of the application.
     Box::leak(Box::new(watcher));
 
     Ok(())
@@ -181,7 +224,6 @@ pub fn run() {
         ])
         .setup(move |app| {
             app.global_shortcut().register(f9_shortcut)?;
-
             setup_watcher(app.handle())?;
             Ok(())
         })
