@@ -1,0 +1,54 @@
+body, html, #root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: transparent !important;
+}
+
+.overlay-root {
+  width: 100vw;
+  height: 100vh;
+  position: relative;
+  color: white;
+  font-family: sans-serif;
+  pointer-events: none; /* Allows clicks to pass through if not on a button */
+}
+
+.controls {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 10;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  background: rgba(0, 0, 0, 0.5);
+  padding: 10px;
+  border-radius: 5px;
+  pointer-events: auto; /* Buttons need to be clickable */
+}
+
+button {
+  background: #444;
+  color: white;
+  border: 1px solid #666;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #666;
+}
+
+.pos-info {
+  font-size: 12px;
+  text-shadow: 1px 1px 2px black;
+}
+
+.map-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+}

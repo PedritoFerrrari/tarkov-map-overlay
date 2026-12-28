@@ -1,0 +1,143 @@
+use notify::{RecursiveMode, Watcher};
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+struct PlayerPosition {
+    x: f32,
+    y: f32,
+    z: f32,
+    yaw: f32,
+    filename: String,
+}
+
+fn parse_screenshot_filename(filename: &str) -> Option<PlayerPosition> {
+    // Format: YYYY-MM-DD[HH-MM]_x, y, z_qx, qy, qz, qw.png
+    // Example: 2023-10-27[12-00]_-100.5, 50.0, 200.2_0.0, 0.707, 0.0, 0.707.png
+    let re = Regex::new(r".*?_([\d.-]+), ([\d.-]+), ([\d.-]+)_([\d.-]+), ([\d.-]+), ([\d.-]+), ([\d.-]+)\.png$").ok()?;
+    let caps = re.captures(filename)?;
+
+    let x = caps[1].parse::<f32>().ok()?;
+    let y = caps[2].parse::<f32>().ok()?;
+    let z = caps[3].parse::<f32>().ok()?;
+    let qx = caps[4].parse::<f32>().ok()?;
+    let qy = caps[5].parse::<f32>().ok()?;
+    let qz = caps[6].parse::<f32>().ok()?;
+    let qw = caps[7].parse::<f32>().ok()?;
+
+    // Calculate yaw (rotation around Y axis) from quaternion
+    // Standard formula for Y-up: atan2(2*(qy*qw + qx*qz), 1 - 2*(qy*qy + qz*qz))
+    let yaw = (2.0 * (qy * qw + qx * qz)).atan2(1.0 - 2.0 * (qy * qy + qz * qz));
+    // Convert to degrees if preferred, but usually radians is fine for math, 
+    // however Tarkov maps might prefer degrees. Let's stay in radians for now or match user expectations.
+    // Let's use degrees for easier debugging.
+    let yaw_deg = yaw.to_degrees();
+
+    Some(PlayerPosition {
+        x,
+        y,
+        z,
+        yaw: yaw_deg,
+        filename: filename.to_string(),
+    })
+}
+
+#[tauri::command]
+fn create_mock_screenshot(app: AppHandle) -> Result<(), String> {
+    let mut path = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    path.push("mock_screenshots");
+    std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+
+    let filename = format!(
+        "{}_0.0, 0.0, 0.0_0.0, 0.0, 0.0, 1.0.png",
+        chrono::Local::now().format("%Y-%m-%d[%H-%M]")
+    );
+    let file_path = path.join(&filename);
+    std::fs::write(file_path, b"").map_err(|e| e.to_string())?;
+    
+    Ok(())
+}
+
+fn get_screenshot_dir() -> PathBuf {
+    if let Some(mut docs) = dirs::document_dir() {
+        docs.push("Escape from Tarkov");
+        docs.push("Screenshots");
+        if docs.exists() {
+            return docs;
+        }
+    }
+    
+    // Fallback to local mock directory
+    let mut path = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    path.push("mock_screenshots");
+    if !path.exists() {
+        let _ = std::fs::create_dir_all(&path);
+    }
+    path
+}
+
+pub fn setup_watcher(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let screenshot_dir = get_screenshot_dir();
+    println!("Watching directory: {:?}", screenshot_dir);
+
+    let app_handle = app.clone();
+    let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+        match res {
+            Ok(event) => {
+                if event.kind.is_create() {
+                    for path in event.paths {
+                        if let Some(filename) = path.file_name().and_then(|n| n.to_str()) {
+                            if filename.ends_with(".png") {
+                                if let Some(pos) = parse_screenshot_filename(filename) {
+                                    let _ = app_handle.emit("player-position", pos);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Err(e) => println!("watch error: {:?}", e),
+        }
+    })?;
+
+    watcher.watch(&screenshot_dir, RecursiveMode::NonRecursive)?;
+    
+    // We need to keep the watcher alive. 
+    // In Tauri 2.0, we can manage it as a state or just leak it if it's meant to run forever.
+    // For simplicity, we'll box and leak it or store in app state if we had a state defined.
+    // Let's use app.manage() if we want to be clean.
+    Box::leak(Box::new(watcher));
+
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let mut click_through = false;
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(move |app, shortcut, event| {
+            if shortcut.id() == Shortcut::new(None, "F9").unwrap().id() && event.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                if let Some(window) = app.get_webview_window("main") {
+                    click_through = !click_through;
+                    let _ = window.set_ignore_cursor_events(click_through);
+                    println!("Click-through: {}", click_through);
+                }
+            }
+        }).build())
+        .invoke_handler(tauri::generate_handler![create_mock_screenshot])
+        .setup(|app| {
+            let f9_shortcut = Shortcut::new(None, "F9").unwrap();
+            app.global_shortcut().register(f9_shortcut)?;
+
+            setup_watcher(app.handle())?;
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
