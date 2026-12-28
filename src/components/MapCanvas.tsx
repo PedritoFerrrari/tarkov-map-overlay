@@ -1,6 +1,37 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MapMarker, PlayerPosition } from "../types";
 
+export interface MapCalibration {
+  scale: number; // pixels do mapa por unidade de mundo (ex.: 0.35)
+  offsetX: number; // deslocamento em unidades de mundo no eixo X
+  offsetZ: number; // deslocamento em unidades de mundo no eixo Z
+  invertX?: boolean;
+  invertZ?: boolean;
+  rotationDeg?: number;
+}
+
+const DEFAULT_CALIBRATION: MapCalibration = {
+  scale: 0.35,
+  offsetX: 0,
+  offsetZ: 0,
+  invertX: false,
+  invertZ: false,
+  rotationDeg: 0,
+};
+
+export const MAP_CALIBRATIONS: Record<string, MapCalibration> = {
+  customs: { scale: 0.35, offsetX: 0, offsetZ: 0, invertZ: true },
+  interchange: { scale: 0.28, offsetX: 0, offsetZ: 0, invertZ: true },
+  woods: { scale: 0.24, offsetX: 0, offsetZ: 0, invertZ: true },
+  reserve: { scale: 0.34, offsetX: 0, offsetZ: 0, invertZ: true },
+  shoreline: { scale: 0.2, offsetX: 0, offsetZ: 0, invertZ: true },
+  lighthouse: { scale: 0.22, offsetX: 0, offsetZ: 0, invertZ: true },
+  "streets-of-tarkov": { scale: 0.3, offsetX: 0, offsetZ: 0, invertZ: true },
+  "ground-zero": { scale: 0.36, offsetX: 0, offsetZ: 0, invertZ: true },
+  factory: { scale: 0.65, offsetX: 0, offsetZ: 0, invertZ: true },
+  labs: { scale: 0.55, offsetX: 0, offsetZ: 0, invertZ: true },
+};
+
 interface MapCanvasProps {
   position: PlayerPosition | null;
   viewOffset: { x: number; y: number };
@@ -12,9 +43,8 @@ interface MapCanvasProps {
   mapOpacity: number;
   markers: MapMarker[];
   radarMode?: boolean;
+  calibrationOverride?: Partial<MapCalibration>;
 }
-
-const WORLD_TO_PX = 0.35;
 
 function getMapCandidates(normalizedName: string): string[] {
   const clean = (normalizedName || "customs").trim().toLowerCase();
@@ -42,6 +72,7 @@ export function MapCanvas({
   mapOpacity,
   markers,
   radarMode = false,
+  calibrationOverride,
 }: MapCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{
@@ -62,6 +93,16 @@ export function MapCanvas({
   const [imageSrc, setImageSrc] = useState<string | null>(null);
   const [failedCandidates, setFailedCandidates] = useState<string[]>([]);
   const [viewportSize, setViewportSize] = useState({ width: 1280, height: 720 });
+
+  const cleanKey = (mapNormalizedName || "customs").trim().toLowerCase();
+  const cal: MapCalibration = useMemo(
+    () => ({
+      ...DEFAULT_CALIBRATION,
+      ...(MAP_CALIBRATIONS[cleanKey] ?? {}),
+      ...(calibrationOverride ?? {}),
+    }),
+    [cleanKey, calibrationOverride]
+  );
 
   const candidates = useMemo(
     () => getMapCandidates(mapNormalizedName),
@@ -108,16 +149,22 @@ export function MapCanvas({
 
   const radarDiameter = Math.max(
     240,
-    Math.min(viewportSize.width - 48, viewportSize.height - 120, 620)
+    Math.min(viewportSize.width - 24, viewportSize.height - 24, 620)
   );
 
   const centerX = radarMode ? radarDiameter / 2 : viewportSize.width / 2;
   const centerY = radarMode ? radarDiameter / 2 : viewportSize.height / 2;
+  const pxPerWorld = cal.scale * zoom;
 
-  const worldToScreen = (worldX: number, worldZ: number) => ({
-    x: centerX + (worldX + viewOffset.x) * WORLD_TO_PX * zoom,
-    y: centerY + (-worldZ + viewOffset.y) * WORLD_TO_PX * zoom,
-  });
+  const worldToScreen = (worldX: number, worldZ: number) => {
+    const wx = (cal.invertX ? -worldX : worldX) + cal.offsetX;
+    const wz = (cal.invertZ ? -worldZ : worldZ) + cal.offsetZ;
+
+    return {
+      x: centerX + (wx + viewOffset.x) * pxPerWorld,
+      y: centerY + (wz + viewOffset.y) * pxPerWorld,
+    };
+  };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -135,8 +182,8 @@ export function MapCanvas({
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current.active) return;
-    const dx = (e.clientX - dragRef.current.startX) / (WORLD_TO_PX * zoom);
-    const dy = (e.clientY - dragRef.current.startY) / (WORLD_TO_PX * zoom);
+    const dx = (e.clientX - dragRef.current.startX) / pxPerWorld;
+    const dy = (e.clientY - dragRef.current.startY) / pxPerWorld;
     onViewOffsetChange({
       x: dragRef.current.originX + dx,
       y: dragRef.current.originY + dy,
@@ -163,9 +210,10 @@ export function MapCanvas({
     ? worldToScreen(position.x, position.z)
     : { x: centerX, y: centerY };
 
-  const mapTransform = `translate(${centerX + viewOffset.x * WORLD_TO_PX * zoom}px, ${
-    centerY + viewOffset.y * WORLD_TO_PX * zoom
-  }px) scale(${zoom})`;
+  const mapOriginScreen = worldToScreen(0, 0);
+  const mapTransform = `translate(${mapOriginScreen.x}px, ${mapOriginScreen.y}px) translate(-50%, -50%) rotate(${
+    cal.rotationDeg ?? 0
+  }deg) scale(${zoom})`;
 
   return (
     <div
@@ -268,20 +316,9 @@ export function MapCanvas({
           {markers.map((marker) => {
             const pt = worldToScreen(marker.x, marker.z);
             return (
-              <g
-                key={marker.id}
-                transform={`translate(${pt.x}, ${pt.y})`}
-              >
-                <circle
-                  r={radarMode ? 11 : 13}
-                  fill="rgba(255, 183, 3, 0.22)"
-                />
-                <circle
-                  r={6}
-                  fill="#ffb703"
-                  stroke="#0f172a"
-                  strokeWidth={2}
-                />
+              <g key={marker.id} transform={`translate(${pt.x}, ${pt.y})`}>
+                <circle r={radarMode ? 11 : 13} fill="rgba(255, 183, 3, 0.22)" />
+                <circle r={6} fill="#ffb703" stroke="#0f172a" strokeWidth={2} />
                 <text
                   x={11}
                   y={4}

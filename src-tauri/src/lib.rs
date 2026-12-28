@@ -1,232 +1,235 @@
-use notify::{RecursiveMode, Watcher};
+use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use regex::Regex;
 use serde::Serialize;
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
 
-#[derive(Serialize, Clone)]
-struct PlayerPosition {
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PlayerPositionPayload {
     x: f64,
     y: f64,
     z: f64,
     yaw: f64,
     filename: String,
+    timestamp: u64,
 }
 
-fn parse_screenshot_filename(filename: &str) -> Option<PlayerPosition> {
+fn resolve_screenshots_dir(app: &AppHandle) -> PathBuf {
+    if let Some(docs_dir) = dirs::document_dir() {
+        let official = docs_dir
+            .join("Escape from Tarkov")
+            .join("Screenshots");
+        if official.exists() {
+            return official;
+        }
+    }
+
+    let fallback = app
+        .path()
+        .app_local_data_dir()
+        .unwrap_or_else(|_| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
+        .join("mock_screenshots");
+
+    let _ = fs::create_dir_all(&fallback);
+    fallback
+}
+
+fn parse_screenshot_filename(filename: &str) -> Option<(f64, f64, f64, f64)> {
+    // Aceita sufixos extras antes de .png (ex.: _16.71 (0).png)
     let re = Regex::new(
-        r".*?_([\d.-]+), ([\d.-]+), ([\d.-]+)_([\d.-]+), ([\d.-]+), ([\d.-]+), ([\d.-]+)\.png$",
+        r"_(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)_(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)"
     )
     .ok()?;
+
     let caps = re.captures(filename)?;
+    let x: f64 = caps.get(1)?.as_str().parse().ok()?;
+    let y: f64 = caps.get(2)?.as_str().parse().ok()?;
+    let z: f64 = caps.get(3)?.as_str().parse().ok()?;
 
-    let x = caps[1].parse::<f64>().ok()?;
-    let y = caps[2].parse::<f64>().ok()?;
-    let z = caps[3].parse::<f64>().ok()?;
-    let qx = caps[4].parse::<f64>().ok()?;
-    let qy = caps[5].parse::<f64>().ok()?;
-    let qz = caps[6].parse::<f64>().ok()?;
-    let qw = caps[7].parse::<f64>().ok()?;
+    let qx: f64 = caps.get(4)?.as_str().parse().ok()?;
+    let qy: f64 = caps.get(5)?.as_str().parse().ok()?;
+    let qz: f64 = caps.get(6)?.as_str().parse().ok()?;
+    let qw: f64 = caps.get(7)?.as_str().parse().ok()?;
 
-    let yaw = (2.0 * (qy * qw + qx * qz)).atan2(1.0 - 2.0 * (qy * qy + qz * qz));
-    let yaw_deg = yaw.to_degrees();
+    let siny_cosp = 2.0 * (qw * qy + qx * qz);
+    let cosy_cosp = 1.0 - 2.0 * (qy * qy + qx * qx);
+    let yaw = siny_cosp.atan2(cosy_cosp).to_degrees();
 
-    Some(PlayerPosition {
-        x,
-        y,
-        z,
-        yaw: yaw_deg,
-        filename: filename.to_string(),
-    })
+    Some((x, y, z, yaw))
 }
 
-#[tauri::command]
-fn create_mock_screenshot(app: AppHandle) -> Result<(), String> {
-    let path = get_screenshot_dir();
-    std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+fn now_unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
 
-    let filename =
-        "2026-12-28[12-00]_150.0, 20.0, -300.0_0.0, 0.707, 0.0, 0.707.png".to_string();
-    let file_path = path.join(&filename);
-    std::fs::write(&file_path, b"").map_err(|e| e.to_string())?;
+fn handle_screenshot_path(app: &AppHandle, path: &Path) {
+    if !path.is_file() {
+        return;
+    }
 
-    let payload = PlayerPosition {
-        x: 150.0,
-        y: 20.0,
-        z: -300.0,
-        yaw: 90.0,
-        filename,
+    let ext_ok = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("png"))
+        .unwrap_or(false);
+
+    if !ext_ok {
+        return;
+    }
+
+    let filename = match path.file_name().and_then(|n| n.to_str()) {
+        Some(name) => name.to_string(),
+        None => return,
     };
 
-    app.emit("player-position", payload)
-        .map_err(|e| e.to_string())?;
+    println!("Arquivo detectado: {}", filename);
 
-    Ok(())
-}
-
-async fn get_json_with_fallback(
-    client: &reqwest::Client,
-    urls: &[&str],
-) -> Result<serde_json::Value, String> {
-    let mut last_err = String::new();
-
-    for url in urls {
-        match client.get(*url).send().await {
-            Ok(res) => {
-                let status = res.status();
-                if !status.is_success() {
-                    last_err = format!("HTTP {} em {}", status, url);
-                    continue;
-                }
-                match res.json::<serde_json::Value>().await {
-                    Ok(val) => return Ok(val),
-                    Err(e) => last_err = format!("JSON inválido em {}: {}", url, e),
-                }
-            }
-            Err(e) => last_err = format!("Falha em {}: {}", url, e),
+    match parse_screenshot_filename(&filename) {
+        Some((x, y, z, yaw)) => {
+            println!(
+                "Parse OK -> x: {:.2}, y: {:.2}, z: {:.2}, yaw: {:.2}",
+                x, y, z, yaw
+            );
+            let payload = PlayerPositionPayload {
+                x,
+                y,
+                z,
+                yaw,
+                filename,
+                timestamp: now_unix_secs(),
+            };
+            let _ = app.emit("player-position", payload);
+        }
+        None => {
+            println!("Parse IGNORADO para: {}", filename);
         }
     }
-
-    Err(last_err)
 }
 
-async fn fetch_mode_dataset(
-    client: &reqwest::Client,
-    endpoint: &str,
-    default_val: serde_json::Value,
-) -> serde_json::Value {
-    let u1 = format!("https://json.tarkov.dev/regular/{}", endpoint);
-    let u2 = format!("https://json.tarkov.dev/pve/{}", endpoint);
-    let u3 = format!("https://json.tarkov.dev/season/{}", endpoint);
-    let u4 = format!("https://json.tarkov.dev/regular/{}.json", endpoint);
-    let u5 = format!("https://json.tarkov.dev/pve/{}.json", endpoint);
+fn start_screenshot_watcher(app: AppHandle, watch_dir: PathBuf) {
+    thread::spawn(move || {
+        let (tx, rx) = mpsc::channel::<notify::Result<Event>>();
 
-    get_json_with_fallback(client, &[&u1, &u2, &u3, &u4, &u5])
-        .await
-        .unwrap_or(default_val)
+        let mut watcher = match RecommendedWatcher::new(tx, Config::default()) {
+            Ok(w) => w,
+            Err(e) => {
+                eprintln!("Erro ao criar watcher: {}", e);
+                return;
+            }
+        };
+
+        if let Err(e) = watcher.watch(&watch_dir, RecursiveMode::NonRecursive) {
+            eprintln!("Erro ao observar {:?}: {}", watch_dir, e);
+            return;
+        }
+
+        while let Ok(res) = rx.recv() {
+            match res {
+                Ok(event) => {
+                    let is_relevant = matches!(
+                        event.kind,
+                        EventKind::Create(_) | EventKind::Modify(_)
+                    );
+                    if !is_relevant {
+                        continue;
+                    }
+
+                    for path in event.paths {
+                        // Pequena pausa para evitar ler o arquivo antes do jogo terminar de gravar
+                        thread::sleep(Duration::from_millis(80));
+                        handle_screenshot_path(&app, &path);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("watch error: {:?}", e);
+                }
+            }
+        }
+    });
 }
 
 #[tauri::command]
-async fn fetch_tarkov_data() -> Result<serde_json::Value, String> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
-        .user_agent("tarkov-map-overlay/0.1.0")
-        .build()
-        .map_err(|e| e.to_string())?;
+fn create_mock_screenshot(app: AppHandle) -> Result<String, String> {
+    let dir = resolve_screenshots_dir(&app);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
 
-    let maps_val = fetch_mode_dataset(&client, "maps", serde_json::json!({})).await;
-    let tasks_val = get_json_with_fallback(
-        &client,
-        &[
-            "https://json.tarkov.dev/regular/tasks",
-            "https://json.tarkov.dev/pve/tasks",
-            "https://json.tarkov.dev/season/tasks",
-            "https://json.tarkov.dev/regular/tasks.json",
-            "https://json.tarkov.dev/pve/tasks.json",
-        ],
-    )
-    .await?;
+    let filename = format!(
+        "mock_{}_25.80, 26.51, -382.76_0.05505, -0.76185, 0.06531, 0.64210_16.71 (0).png",
+        now_unix_secs()
+    );
+    let file_path = dir.join(&filename);
 
-    let tasks_en = fetch_mode_dataset(&client, "tasks_en", serde_json::json!({})).await;
-    let traders_en = fetch_mode_dataset(&client, "traders_en", serde_json::json!({})).await;
-    let maps_en = fetch_mode_dataset(&client, "maps_en", serde_json::json!({})).await;
+    // PNG mínimo de 1x1 válido
+    let minimal_png: [u8; 67] = [
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+        0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+        0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
 
-    Ok(serde_json::json!({
-        "data": {
-            "maps": maps_val,
-            "tasks": tasks_val,
-            "tasks_en": tasks_en,
-            "traders_en": traders_en,
-            "maps_en": maps_en
-        }
-    }))
-}
+    fs::write(&file_path, minimal_png).map_err(|e| e.to_string())?;
+    handle_screenshot_path(&app, &file_path);
 
-fn get_screenshot_dir() -> PathBuf {
-    if let Some(mut docs) = dirs::document_dir() {
-        docs.push("Escape from Tarkov");
-        docs.push("Screenshots");
-        if docs.exists() {
-            return docs;
-        }
-    }
-
-    let mut path = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    path.push("mock_screenshots");
-    if !path.exists() {
-        let _ = std::fs::create_dir_all(&path);
-    }
-    path
-}
-
-pub fn setup_watcher(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    let screenshot_dir = get_screenshot_dir();
-    println!("Watching directory: {:?}", screenshot_dir);
-
-    let app_handle = app.clone();
-    let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        match res {
-            Ok(event) => {
-                if event.kind.is_create() {
-                    for path in event.paths {
-                        if let Some(filename) = path.file_name().and_then(|n| n.to_str()) {
-                            if filename.ends_with(".png") {
-                                if let Some(pos) = parse_screenshot_filename(filename) {
-                                    let _ = app_handle.emit("player-position", pos);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            Err(e) => println!("watch error: {:?}", e),
-        }
-    })?;
-
-    watcher.watch(&screenshot_dir, RecursiveMode::NonRecursive)?;
-    Box::leak(Box::new(watcher));
-
-    Ok(())
+    Ok(file_path.to_string_lossy().to_string())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let click_through = Arc::new(AtomicBool::new(false));
-
-    let f9_shortcut: Shortcut = "F9".parse().unwrap();
-    let f9_id = f9_shortcut.id();
+    let click_through_for_setup = Arc::clone(&click_through);
 
     tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, shortcut, event| {
-                    if shortcut.id() == f9_id
-                        && event.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed
-                    {
+                    if event.state() != ShortcutState::Pressed {
+                        return;
+                    }
+
+                    let f9 = Shortcut::new(None, Code::F9);
+                    if shortcut == &f9 {
+                        let next = !click_through.load(Ordering::Relaxed);
+                        click_through.store(next, Ordering::Relaxed);
+
                         if let Some(window) = app.get_webview_window("main") {
-                            let current = click_through.load(Ordering::Relaxed);
-                            let next = !current;
-                            click_through.store(next, Ordering::Relaxed);
                             let _ = window.set_ignore_cursor_events(next);
-                            println!("Click-through: {}", next);
                         }
+                        let _ = app.emit("click-through-changed", next);
+                        println!("Click-through: {}", next);
                     }
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![
-            create_mock_screenshot,
-            fetch_tarkov_data
-        ])
         .setup(move |app| {
-            app.global_shortcut().register(f9_shortcut)?;
-            setup_watcher(app.handle())?;
+            let watch_dir = resolve_screenshots_dir(app.handle());
+            println!("Watching directory: {:?}", watch_dir);
+            start_screenshot_watcher(app.handle().clone(), watch_dir);
+
+            let f9 = Shortcut::new(None, Code::F9);
+            if let Err(e) = app.global_shortcut().register(f9) {
+                eprintln!("Falha ao registrar F9: {}", e);
+            }
+
+            if let Some(window) = app.get_webview_window("main") {
+                let initial = click_through_for_setup.load(Ordering::Relaxed);
+                let _ = window.set_ignore_cursor_events(initial);
+            }
+
             Ok(())
         })
+        .invoke_handler(tauri::generate_handler![create_mock_screenshot])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
