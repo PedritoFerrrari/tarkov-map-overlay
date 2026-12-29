@@ -4,7 +4,7 @@ import payload from "./__fixtures__/tarkovPayload.json";
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
-import { fetchTarkovData } from "./tarkovApi";
+import { fetchTarkovData, normalizeExtracts } from "./tarkovApi";
 
 describe("fetchTarkovData", () => {
   beforeEach(() => {
@@ -82,5 +82,29 @@ describe("fetchTarkovData", () => {
     expect(data.tasks).toEqual([]);
     expect(data.extracts).toEqual({});
     expect(data.maps.some((m) => m.normalizedName === "customs")).toBe(true);
+  });
+});
+
+describe("normalizeExtracts", () => {
+  it("dá nome aos transits que vêm sem tradução", () => {
+    const maps = {
+      "5704e3c2d2720bac5b8b4567": {
+        id: "5704e3c2d2720bac5b8b4567",
+        normalizedName: "woods",
+        extracts: [],
+        transits: [
+          { id: "1", description: "tr_woods_eol_01_DESC", map: "6abfb97d7cf98258c40ebf11", position: { x: 1, y: 0, z: 2 } },
+          { id: "2", description: "tr_woods_xx_DESC", map: "nao-existe", position: { x: 3, y: 0, z: 4 } },
+        ],
+      },
+    };
+    const dict = {
+      tr_woods_eol_01_DESC: "tr_woods_eol_01_DESC",
+      "6abfb97d7cf98258c40ebf11 Name": "End of the Line",
+    };
+    expect(normalizeExtracts(maps, dict).woods.map((e) => e.name)).toEqual([
+      "Transit to End of the Line",
+      "Transit",
+    ]);
   });
 });

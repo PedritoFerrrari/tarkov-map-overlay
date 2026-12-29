@@ -1,13 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import {
-  currentMonitor,
-  getCurrentWindow,
-  PhysicalPosition,
-} from "@tauri-apps/api/window";
 import { MapCanvas } from "./components/MapCanvas";
-import { formatAge } from "./components/positionAge";
+import { MapControls } from "./components/MapControls";
+import { QuestPanel } from "./components/QuestPanel";
+import { SettingsPanel } from "./components/SettingsPanel";
+import { PanelId, TopBar } from "./components/TopBar";
 import { ExtractFilter, filterExtracts } from "./data/extracts";
 import {
   getImageRect,
@@ -22,56 +20,27 @@ import {
 } from "./data/mapCalibrations";
 import { getMapLevels, MapLevels, pickLevel } from "./data/mapLevels";
 import {
+  isQuestOverrides,
+  listQuests,
+  QuestFilter,
+  QuestMarker,
+  questMarkers,
+  QuestOverride,
+  questStates,
+  taskKey,
+} from "./data/quests";
+import {
   isBoolean,
   isNumberIn,
   isOneOf,
   isString,
   usePersistentState,
 } from "./hooks/usePersistentState";
+import { useQuestHistory } from "./hooks/useQuestHistory";
 import { fetchTarkovData } from "./services/tarkovApi";
-import {
-  MapExtract,
-  MapInfo,
-  MapMarker,
-  PlayerPosition,
-  TaskInfo,
-} from "./types";
+import { snapWindow, SnapPosition, startWindowResize } from "./services/windowControls";
+import type { MapExtract, MapInfo, PlayerPosition, TaskInfo, WatchStatus } from "./types";
 import "./App.css";
-
-type WindowPreset =
-  | "top-left"
-  | "top-right"
-  | "center"
-  | "bottom-left"
-  | "bottom-right";
-
-const WINDOW_PRESETS: WindowPreset[] = [
-  "top-left",
-  "top-right",
-  "center",
-  "bottom-left",
-  "bottom-right",
-];
-
-/** Evento `map-detected` do Rust (game_logs.rs). */
-interface MapDetectedEvent {
-  gameId: string;
-  source: "location" | "scene";
-  /** true = lido do log já existente ao abrir o app (último raid), não um raid novo. */
-  initial: boolean;
-}
-
-/** Retorno de `get_watch_status`. */
-interface WatchStatus {
-  screenshotsDir: string | null;
-  screenshotsDirFound: boolean;
-  logsDir: string | null;
-  logFile: string | null;
-  lastMapId: string | null;
-}
-
-const MIN_ZOOM = 0.25;
-const MAX_ZOOM = 6;
 
 const FALLBACK_MAPS: MapInfo[] = [
   { name: "Customs", normalizedName: "customs" },
@@ -86,21 +55,23 @@ const FALLBACK_MAPS: MapInfo[] = [
   { name: "Labs", normalizedName: "labs" },
 ];
 
-// IDs de mapa da BSG, conferidos com a API do tarkov.dev (json.tarkov.dev/regular/maps).
-const BSG_MAP_ID_TO_NORM: Record<string, string> = {
-  "56f40101d2720b2a4d8b45d6": "customs",
-  "5704e3c2d2720bac5b8b4567": "woods",
-  "5714dbc024597771384a510d": "interchange",
-  "5704e5fad2720bc05b8b4567": "reserve",
-  "5704e554d2720bac5b8b456e": "shoreline",
-  "5704e4dad2720bb55b8b4567": "lighthouse",
-  "5714dc692459777137212e12": "streets-of-tarkov",
-  "653e6760052c01c1c805532f": "ground-zero",
-  "65b8d6f5cdde2479cb2a3125": "ground-zero",
-  "55f2d3fd4bdc2d5f408b4567": "factory",
-  "59fc81d786f774390775787e": "factory",
-  "5b0fc42d86f7744a585f9105": "labs",
-};
+/** Evento `map-detected` do Rust (game_logs.rs). */
+interface MapDetectedEvent {
+  gameId: string;
+  source: "location" | "scene";
+  /** true = lido do log já existente ao abrir o app (último raid), não um raid novo. */
+  initial: boolean;
+}
+
+interface Toast {
+  id: number;
+  text: string;
+  tone: "info" | "error";
+}
+
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 6;
+const TOAST_MS = 3500;
 
 /** viewOffset que coloca o ponto do mapa `p` no centro da vista. */
 function offsetToCenter(p: MapPoint) {
@@ -122,62 +93,8 @@ function mockHeight(levels: MapLevels | null | undefined): number {
   return 0;
 }
 
-function normalizeMapKey(value?: string): string {
-  if (!value) return "";
-  const trimmed = value.trim().toLowerCase();
-  if (BSG_MAP_ID_TO_NORM[trimmed]) {
-    return BSG_MAP_ID_TO_NORM[trimmed];
-  }
-  return trimmed.replace(/[^a-z0-9]/g, "");
-}
-
-function extractTaskMarkers(
-  task: TaskInfo | null,
-  selectedMap: string
-): MapMarker[] {
-  if (!task) return [];
-  const target = normalizeMapKey(selectedMap);
-  const markers: MapMarker[] = [];
-
-  (task.objectives ?? []).forEach((obj, idx) => {
-    const baseLabel = obj.description || `Objetivo ${idx + 1}`;
-
-    (obj.zones ?? []).forEach((zone, zIdx) => {
-      const zoneMapKey = normalizeMapKey(
-        zone.map?.normalizedName ?? zone.map?.name
-      );
-      if (zoneMapKey && zoneMapKey !== target) return;
-
-      if (zone.position) {
-        markers.push({
-          id: `${task.id ?? task.name}-z-${idx}-${zIdx}`,
-          label: baseLabel,
-          x: zone.position.x,
-          z: zone.position.z,
-          mapNormalizedName: zone.map?.normalizedName,
-        });
-      }
-    });
-
-    (obj.possibleLocations ?? []).forEach((loc, lIdx) => {
-      const locMapKey = normalizeMapKey(
-        loc.map?.normalizedName ?? loc.map?.name
-      );
-      if (locMapKey && locMapKey !== target) return;
-
-      (loc.positions ?? []).forEach((pos, pIdx) => {
-        markers.push({
-          id: `${task.id ?? task.name}-l-${idx}-${lIdx}-${pIdx}`,
-          label: baseLabel,
-          x: pos.x,
-          z: pos.z,
-          mapNormalizedName: loc.map?.normalizedName,
-        });
-      });
-    });
-  });
-
-  return markers;
+function isTyping(target: EventTarget | null) {
+  return target instanceof HTMLElement && !!target.closest("input, textarea, select");
 }
 
 function App() {
@@ -188,11 +105,15 @@ function App() {
   const [maps, setMaps] = useState<MapInfo[]>([]);
   const [tasks, setTasks] = useState<TaskInfo[]>([]);
   const [extracts, setExtracts] = useState<Record<string, MapExtract[]>>({});
-  const [status, setStatus] = useState<string>("A inicializar...");
+  const [dataStatus, setDataStatus] = useState("Carregando dados do tarkov.dev…");
+  const [toast, setToast] = useState<Toast | null>(null);
   const [viewOffset, setViewOffset] = useState({ x: 0, y: 0 });
-  const [hudOpen, setHudOpen] = useState(false);
+  const [openPanel, setOpenPanel] = useState<PanelId | null>(null);
   const [clickThrough, setClickThrough] = useState(false);
   const [watchStatus, setWatchStatus] = useState<WatchStatus | null>(null);
+  const [taskQuery, setTaskQuery] = useState("");
+  const [selectedTaskKey, setSelectedTaskKey] = useState("");
+  const questHistory = useQuestHistory();
 
   // Preferências que sobrevivem a reinícios.
   const [selectedMap, setSelectedMap] = usePersistentState("map", "customs", isString);
@@ -200,11 +121,7 @@ function App() {
   const [zoom, setZoom] = usePersistentState("zoom", 1.35, isNumberIn(MIN_ZOOM, MAX_ZOOM));
   const [followPlayer, setFollowPlayer] = usePersistentState("follow", false, isBoolean);
   const [radarMode, setRadarMode] = usePersistentState("radar", true, isBoolean);
-  const [windowPreset, setWindowPreset] = usePersistentState<WindowPreset>(
-    "windowPreset",
-    "top-left",
-    isOneOf(...WINDOW_PRESETS)
-  );
+  const [autoHide, setAutoHide] = usePersistentState("autoHide", true, isBoolean);
   const [extractFilter, setExtractFilter] = usePersistentState<ExtractFilter>(
     "extracts",
     "all",
@@ -217,11 +134,21 @@ function App() {
     isBoolean
   );
   const [logsDir, setLogsDir] = usePersistentState("logsDir", "", isString);
-  const [logsDirDraft, setLogsDirDraft] = useState(logsDir);
-
-  const [questDrawerOpen, setQuestDrawerOpen] = useState<boolean>(false);
-  const [taskQuery, setTaskQuery] = useState<string>("");
-  const [selectedTaskKey, setSelectedTaskKey] = useState<string>("");
+  const [questFilter, setQuestFilter] = usePersistentState<QuestFilter>(
+    "questFilter",
+    "active",
+    isOneOf("active", "map", "all")
+  );
+  const [questOverrides, setQuestOverrides] = usePersistentState<Record<string, QuestOverride>>(
+    "questOverrides",
+    {},
+    isQuestOverrides
+  );
+  const [showActiveQuests, setShowActiveQuests] = usePersistentState(
+    "showActiveQuests",
+    true,
+    isBoolean
+  );
 
   const followPlayerRef = useRef(followPlayer);
   followPlayerRef.current = followPlayer;
@@ -232,12 +159,54 @@ function App() {
   const autoDetectMapRef = useRef(autoDetectMap);
   autoDetectMapRef.current = autoDetectMap;
 
+  const notify = useCallback((text: string, tone: Toast["tone"] = "info") => {
+    setToast({ id: Date.now() + Math.random(), text, tone });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = window.setTimeout(() => setToast(null), TOAST_MS);
+    return () => window.clearTimeout(id);
+  }, [toast]);
+
   const mapOptions: MapInfo[] = useMemo(() => {
     const list = maps.length > 0 ? maps : FALLBACK_MAPS;
-    // Um mapa detetado no log (ex.: Terminal) pode não estar na lista da API.
+    // Um mapa detectado no log (ex.: Terminal) pode não estar na lista da API.
     if (list.some((m) => (m.normalizedName || m.name) === selectedMap)) return list;
     return [...list, { name: selectedMap, normalizedName: selectedMap }];
   }, [maps, selectedMap]);
+
+  const mapName =
+    mapOptions.find((m) => (m.normalizedName || m.name) === selectedMap)?.name ?? selectedMap;
+
+  async function loadData(manual = false) {
+    setDataStatus("Carregando dados do tarkov.dev…");
+    const data = await fetchTarkovData();
+    const validMaps = data.maps.length > 0 ? data.maps : FALLBACK_MAPS;
+    setMaps(validMaps);
+    setTasks(data.tasks);
+    setExtracts(data.extracts);
+    setSelectedMap((current) => {
+      const exists = validMaps.some((m) => (m.normalizedName || m.name) === current);
+      // Mapas com planta continuam válidos mesmo fora da lista da API.
+      if (exists || MAP_CALIBRATIONS[resolveMapKey(current)]) return current;
+      return "customs";
+    });
+
+    const source =
+      data.source === "network" ? "tarkov.dev" : data.source === "cache" ? "cache local" : "sem dados";
+    setDataStatus(`${data.tasks.length} missões · ${source}`);
+    if (data.error) {
+      notify(
+        data.source === "cache"
+          ? "Sem conexão com o tarkov.dev: usando os dados salvos."
+          : `Não foi possível carregar os dados: ${data.error}`,
+        "error"
+      );
+    } else if (manual) {
+      notify("Dados atualizados.");
+    }
+  }
 
   useEffect(() => {
     const unlistenPosition = listen<PlayerPosition>("player-position", (event) => {
@@ -247,21 +216,16 @@ function App() {
       setNow(at);
       if (followPlayerRef.current) {
         setViewOffset(
-          offsetToCenterWorld(
-            selectedMapRef.current,
-            event.payload.x,
-            event.payload.z
-          )
+          offsetToCenterWorld(selectedMapRef.current, event.payload.x, event.payload.z)
         );
       }
-      setStatus(`Posição atualizada (${event.payload.filename ?? "evento"})`);
     });
 
     const onMapDetected = ({ gameId, initial }: Pick<MapDetectedEvent, "gameId" | "initial">) => {
       if (!autoDetectMapRef.current) return;
       const key = mapKeyFromGameId(gameId);
       if (!key) {
-        setStatus(`Mapa do jogo sem planta aqui: ${gameId}`);
+        if (!initial) notify(`Mapa sem planta no overlay: ${gameId}`);
         return;
       }
       if (key !== resolveMapKey(selectedMapRef.current)) {
@@ -269,16 +233,13 @@ function App() {
         // A posição era de outro mapa: no novo ela cairia num lugar sem sentido.
         setPosition(null);
         setPositionAt(null);
+        notify(initial ? `Último mapa jogado: ${key}` : `Raid carregando: ${key}`);
       }
-      setStatus(
-        initial ? `Último mapa no log: ${key}` : `Mapa detetado no log: ${key}`
-      );
     };
 
     const unlistenMap = listen<MapDetectedEvent>("map-detected", (event) =>
       onMapDetected(event.payload)
     );
-
     // A leitura inicial do log pode ter acontecido antes desta escuta existir.
     unlistenMap
       .then(() => invoke<WatchStatus>("get_watch_status"))
@@ -294,15 +255,10 @@ function App() {
     void loadData();
 
     return () => {
-      unlistenPosition.then((u) => u());
-      unlistenMap.then((u) => u());
-      unlistenClickThrough.then((u) => u());
+      unlistenPosition.then((u) => u()).catch(() => {});
+      unlistenMap.then((u) => u()).catch(() => {});
+      unlistenClickThrough.then((u) => u()).catch(() => {});
     };
-  }, []);
-
-  // A janela não tem bordas para arrastar: a posição dela é o preset salvo.
-  useEffect(() => {
-    void applyWindowPreset(windowPreset, false);
   }, []);
 
   useEffect(() => {
@@ -319,9 +275,9 @@ function App() {
     return () => window.clearInterval(id);
   }, [positionAt]);
 
-  // Estado dos watchers, só enquanto o HUD está aberto.
+  // Estado dos watchers, só com os ajustes abertos.
   useEffect(() => {
-    if (!hudOpen) return;
+    if (openPanel !== "settings") return;
     let cancelled = false;
     const refresh = () =>
       invoke<WatchStatus>("get_watch_status")
@@ -335,10 +291,7 @@ function App() {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [hudOpen]);
-
-  const positionAgeSec =
-    positionAt === null ? null : Math.max(0, (now - positionAt) / 1000);
+  }, [openPanel]);
 
   // Cada mapa tem a sua própria origem, então ao trocar de mapa a vista é recentrada.
   useEffect(() => {
@@ -350,155 +303,109 @@ function App() {
     }
   }, [selectedMap]);
 
+  const togglePanel = useCallback(
+    (panel: PanelId) => setOpenPanel((cur) => (cur === panel ? null : panel)),
+    []
+  );
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === "h") {
-        setHudOpen((prev) => !prev);
-      } else if (e.key === "Escape") {
-        setHudOpen(false);
-        setQuestDrawerOpen(false);
+      if (e.key === "Escape") {
+        setOpenPanel(null);
+        return;
       }
+      if (isTyping(e.target) || e.ctrlKey || e.altKey || e.metaKey) return;
+      const key = e.key.toLowerCase();
+      if (key === "h") togglePanel("settings");
+      else if (key === "m") togglePanel("quests");
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [togglePanel]);
 
-  async function loadData() {
-    try {
-      setStatus("A carregar dados da API Tarkov...");
-      const data = await fetchTarkovData();
-      const validMaps = data.maps.length > 0 ? data.maps : FALLBACK_MAPS;
-      setMaps(validMaps);
-      setTasks(data.tasks);
-      setExtracts(data.extracts);
-
-      setSelectedMap((current) => {
-        const currentKey = normalizeMapKey(current);
-        const exists = validMaps.some(
-          (m) => normalizeMapKey(m.normalizedName ?? m.name) === currentKey
-        );
-        // Mapas com planta continuam válidos mesmo fora da lista da API.
-        if (exists || MAP_CALIBRATIONS[resolveMapKey(current)]) return current;
-        const customs = validMaps.find(
-          (m) => normalizeMapKey(m.normalizedName ?? m.name) === "customs"
-        );
-        return (
-          customs?.normalizedName ||
-          validMaps[0]?.normalizedName ||
-          "customs"
-        );
-      });
-
-      const detail = data.error ? ` — ${data.error}` : "";
-      setStatus(
-        `API [${data.source}]: ${validMaps.length} mapas, ${data.tasks.length} missões${detail}`
-      );
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      console.error("Erro ao carregar API:", err);
-      setStatus(`Erro API: ${msg || "desconhecido"}`);
-    }
-  }
-
-  const filteredTasks = useMemo(() => {
-    const query = taskQuery.trim().toLowerCase();
-    return tasks.filter((task) => {
-      if (!query) return true;
-      const trader = task.trader?.name?.toLowerCase() ?? "";
-      return (
-        task.name.toLowerCase().includes(query) || trader.includes(query)
-      );
-    });
-  }, [tasks, taskQuery]);
-
-  const activeTask = useMemo(() => {
-    if (!selectedTaskKey) return null;
-    return (
-      tasks.find((t, i) => (t.id ?? `${t.name}-${i}`) === selectedTaskKey) ?? null
-    );
-  }, [tasks, selectedTaskKey]);
+  const positionAgeSec =
+    positionAt === null ? null : Math.max(0, (now - positionAt) / 1000);
 
   // Andar do jogador pela altura (y) do screenshot; null = térreo.
+  const levels = getMapLevels(selectedMap);
   const activeLevel = useMemo(() => {
-    const levels = getMapLevels(selectedMap);
     if (!position || !levels) return null;
     return pickLevel(levels, position.x, position.y, position.z);
-  }, [position, selectedMap]);
+  }, [position, levels]);
 
-  const activeMarkers = useMemo(
-    () => extractTaskMarkers(activeTask, selectedMap),
-    [activeTask, selectedMap]
+  const states = useMemo(
+    () => questStates(questHistory?.events ?? [], questOverrides),
+    [questHistory, questOverrides]
   );
+
+  const questLists = useMemo(() => {
+    const base = { mapKey: selectedMap, states };
+    return {
+      active: listQuests(tasks, { ...base, filter: "active", query: "" }),
+      map: listQuests(tasks, { ...base, filter: "map", query: "" }),
+    };
+  }, [tasks, selectedMap, states]);
+
+  const questItems = useMemo(
+    () => listQuests(tasks, { mapKey: selectedMap, states, filter: questFilter, query: taskQuery }),
+    [tasks, selectedMap, states, questFilter, taskQuery]
+  );
+
+  const tasksByKey = useMemo(
+    () => new Map(tasks.map((t, i) => [taskKey(t, i), t])),
+    [tasks]
+  );
+
+  const selectedMarkers = useMemo(() => {
+    const task = tasksByKey.get(selectedTaskKey);
+    return task ? questMarkers(task, selectedTaskKey, selectedMap, levels) : [];
+  }, [tasksByKey, selectedTaskKey, selectedMap, levels]);
+
+  const mapQuestMarkers = useMemo(() => {
+    const markers: QuestMarker[] = [...selectedMarkers];
+    if (showActiveQuests) {
+      for (const item of questLists.active) {
+        if (!item.onMap || item.key === selectedTaskKey) continue;
+        markers.push(...questMarkers(item.task, item.key, selectedMap, levels));
+      }
+    }
+    return markers;
+  }, [selectedMarkers, showActiveQuests, questLists, selectedTaskKey, selectedMap, levels]);
+
+  const activeQuestsHere = questLists.active.filter((i) => i.onMap).length;
 
   const visibleExtracts = useMemo(
     () => filterExtracts(extracts[resolveMapKey(selectedMap)], extractFilter),
     [extracts, selectedMap, extractFilter]
   );
 
-  async function applyWindowPreset(preset: WindowPreset, announce = true) {
-    setWindowPreset(preset);
-    try {
-      const win = getCurrentWindow();
-      const monitor = await currentMonitor();
-      const winSize = await win.outerSize();
-      const margin = 16;
-
-      if (!monitor) {
-        setStatus("Monitor não detetado para posicionar janela.");
-        return;
-      }
-
-      const workPos = monitor.position;
-      const workSize = monitor.size;
-
-      let targetX = workPos.x + margin;
-      let targetY = workPos.y + margin;
-
-      if (preset === "top-right") {
-        targetX = workPos.x + workSize.width - winSize.width - margin;
-        targetY = workPos.y + margin;
-      } else if (preset === "center") {
-        targetX = workPos.x + Math.round((workSize.width - winSize.width) / 2);
-        targetY = workPos.y + Math.round((workSize.height - winSize.height) / 2);
-      } else if (preset === "bottom-left") {
-        targetX = workPos.x + margin;
-        targetY = workPos.y + workSize.height - winSize.height - margin;
-      } else if (preset === "bottom-right") {
-        targetX = workPos.x + workSize.width - winSize.width - margin;
-        targetY = workPos.y + workSize.height - winSize.height - margin;
-      }
-
-      await win.setPosition(new PhysicalPosition(targetX, targetY));
-      if (announce) setStatus(`Janela movida para ${preset}`);
-    } catch (err) {
-      console.error("Erro ao mover janela:", err);
-      setStatus(`Erro ao mover janela: ${String(err)}`);
-    }
-  }
-
-  const commitLogsDir = () => {
-    const next = logsDirDraft.trim();
-    setLogsDirDraft(next);
-    if (next !== logsDir) setLogsDir(next);
-  };
-
-  const handleResetView = () => {
-    if (position) {
-      setViewOffset(offsetToCenterWorld(selectedMap, position.x, position.z));
-    } else {
-      setViewOffset(offsetToCenter(getMapCenter(getMapCalibration(selectedMap))));
-    }
-    setZoom(radarMode ? 1.5 : 1);
-  };
-
   const zoomBy = (factor: number) =>
     setZoom((z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z * factor)));
 
-  const handleFocusFirstMarker = () => {
-    if (activeMarkers.length === 0) return;
-    const first = activeMarkers[0];
+  const toggleFollow = () => {
+    if (followPlayer) {
+      setFollowPlayer(false);
+      return;
+    }
+    setFollowPlayer(true);
+    setViewOffset(
+      position
+        ? offsetToCenterWorld(selectedMap, position.x, position.z)
+        : offsetToCenter(getMapCenter(getMapCalibration(selectedMap)))
+    );
+  };
+
+  const focusMarker = (m: QuestMarker) => {
     setFollowPlayer(false);
-    setViewOffset(offsetToCenterWorld(selectedMap, first.x, first.z));
+    setViewOffset(offsetToCenterWorld(selectedMap, m.x, m.z));
+  };
+
+  const setQuestActive = (key: string, active: boolean) => {
+    setQuestOverrides((cur) => ({ ...cur, [key]: { active, at: Date.now() } }));
+  };
+
+  const handleSnap = (pos: SnapPosition) => {
+    snapWindow(pos).catch((err) => notify(`Não foi possível mover a janela: ${String(err)}`, "error"));
   };
 
   // Simula um screenshot perto do centro do mapa selecionado (com um desvio aleatório).
@@ -512,263 +419,24 @@ function App() {
         x: center.x + jitter() * rect.width,
         y: center.y + jitter() * rect.height,
       });
-      const y = mockHeight(getMapLevels(selectedMap));
+      const y = mockHeight(levels);
       await invoke<string>("create_mock_screenshot", { x: world.x, y, z: world.z });
+      notify("Print simulado no mapa atual.");
     } catch (err) {
       console.error("Erro no create_mock_screenshot:", err);
-      setStatus(`Erro no mock: ${String(err)}`);
+      notify(`Erro ao simular print: ${String(err)}`, "error");
     }
   };
 
+  const rootClass = [
+    "overlay-root",
+    radarMode ? "is-radar" : "is-full",
+    autoHide && !openPanel ? "autohide" : "",
+    clickThrough ? "is-click-through" : "",
+  ].join(" ");
+
   return (
-    <div className={`overlay-root ${radarMode ? "is-radar" : "is-full"}`}>
-      <div className="hud-corner-triggers">
-        <button
-          className={`hud-chip ${hudOpen ? "is-active" : ""}`}
-          onClick={() => setHudOpen((v) => !v)}
-          title="Atalho: H"
-        >
-          {hudOpen ? "Fechar HUD" : "HUD"}
-        </button>
-        <button
-          className={`hud-chip ${questDrawerOpen ? "is-active" : ""}`}
-          onClick={() => setQuestDrawerOpen((o) => !o)}
-        >
-          Missões
-        </button>
-        {clickThrough && (
-          <span
-            className="hud-chip hud-chip--passive"
-            title="Os cliques passam para o jogo. F9 volta a deixar mexer no overlay."
-          >
-            Click-through · F9
-          </span>
-        )}
-      </div>
-
-      {hudOpen && (
-        <header className="hud-popover">
-          <div className="hud-row">
-            <button
-              className={`hud-btn ${radarMode ? "is-active" : ""}`}
-              onClick={() => setRadarMode((v) => !v)}
-            >
-              {radarMode ? "Radar" : "Mapa"}
-            </button>
-            <button
-              className={`hud-btn ${followPlayer ? "is-active" : ""}`}
-              onClick={() => setFollowPlayer((v) => !v)}
-            >
-              {followPlayer ? "Seguir ON" : "Seguir OFF"}
-            </button>
-            <button className="hud-btn" onClick={handleResetView}>
-              Centralizar
-            </button>
-          </div>
-
-          <div className="hud-row">
-            <select
-              className="hud-select"
-              value={selectedMap}
-              onChange={(e) => setSelectedMap(e.target.value)}
-            >
-              {mapOptions.map((m) => (
-                <option
-                  key={m.normalizedName || m.name}
-                  value={m.normalizedName || m.name}
-                >
-                  {m.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              className="hud-select"
-              value={windowPreset}
-              onChange={(e) => applyWindowPreset(e.target.value as WindowPreset)}
-              title="Posição da janela"
-            >
-              <option value="top-left">Topo Esq.</option>
-              <option value="top-right">Topo Dir.</option>
-              <option value="center">Centro</option>
-              <option value="bottom-left">Baixo Esq.</option>
-              <option value="bottom-right">Baixo Dir.</option>
-            </select>
-          </div>
-
-          <label className="hud-opacity">
-            <span>Opacidade {Math.round(mapOpacity * 100)}%</span>
-            <input
-              type="range"
-              min={0.25}
-              max={1}
-              step={0.05}
-              value={mapOpacity}
-              onChange={(e) => setMapOpacity(Number(e.target.value))}
-            />
-          </label>
-
-          <div className="hud-row">
-            <button className="hud-btn" onClick={() => zoomBy(1.2)}>
-              Zoom +
-            </button>
-            <button className="hud-btn" onClick={() => zoomBy(1 / 1.2)}>
-              Zoom -
-            </button>
-            <button className="hud-btn" onClick={handleMock}>
-              Mock
-            </button>
-            <button className="hud-btn" onClick={() => void loadData()}>
-              Sync
-            </button>
-          </div>
-
-          <div className="hud-row">
-            <select
-              className="hud-select"
-              value={extractFilter}
-              onChange={(e) => setExtractFilter(e.target.value as ExtractFilter)}
-              title="Extrações e transits no mapa"
-            >
-              <option value="all">Extrações: todas</option>
-              <option value="pmc">Extrações: PMC</option>
-              <option value="scav">Extrações: Scav</option>
-              <option value="off">Extrações: ocultas</option>
-            </select>
-            <button
-              className={`hud-btn ${autoDetectMap ? "is-active" : ""}`}
-              onClick={() => setAutoDetectMap((v) => !v)}
-              title="Troca o mapa sozinho quando o log do jogo mostra o raid a carregar"
-            >
-              {autoDetectMap ? "Auto-mapa ON" : "Auto-mapa OFF"}
-            </button>
-          </div>
-
-          <div className="hud-section">
-            <button
-              className={`hud-btn ${deleteScreenshots ? "is-active is-danger" : ""}`}
-              onClick={() => setDeleteScreenshots((v) => !v)}
-              title="Apaga cada screenshot do jogo depois de ler a posição do nome do arquivo"
-            >
-              {deleteScreenshots ? "Apagar prints após ler: ON" : "Apagar prints após ler: OFF"}
-            </button>
-            <input
-              type="text"
-              className="hud-input"
-              placeholder="Pasta Logs do jogo (vazio = automático)"
-              value={logsDirDraft}
-              onChange={(e) => setLogsDirDraft(e.target.value)}
-              onBlur={commitLogsDir}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") commitLogsDir();
-              }}
-              spellCheck={false}
-            />
-          </div>
-
-          <div className="hud-meta">
-            <span>
-              {position
-                ? `X ${position.x.toFixed(0)} · Y ${position.y.toFixed(1)} · Z ${position.z.toFixed(0)} · ${position.yaw.toFixed(0)}° · ${activeLevel?.name ?? "Térreo"}`
-                : "Sem posição · F9 click-through"}
-              {positionAgeSec !== null && ` · há ${formatAge(positionAgeSec)}`}
-            </span>
-            {watchStatus && (
-              <>
-                <span
-                  className={watchStatus.screenshotsDirFound ? "" : "hud-warn"}
-                  title={watchStatus.screenshotsDir ?? undefined}
-                >
-                  Prints:{" "}
-                  {watchStatus.screenshotsDirFound
-                    ? "pasta encontrada"
-                    : "a aguardar a pasta Screenshots"}
-                </span>
-                <span
-                  className={watchStatus.logFile ? "" : "hud-warn"}
-                  title={watchStatus.logFile ?? watchStatus.logsDir ?? undefined}
-                >
-                  Log:{" "}
-                  {watchStatus.logFile
-                    ? `a ler${watchStatus.lastMapId ? ` · último mapa ${mapKeyFromGameId(watchStatus.lastMapId) ?? watchStatus.lastMapId}` : ""}`
-                    : watchStatus.logsDir
-                      ? "sem log de sessão ainda"
-                      : "pasta Logs não encontrada"}
-                </span>
-              </>
-            )}
-            <span className="hud-status-line">{status}</span>
-          </div>
-        </header>
-      )}
-
-      {questDrawerOpen && (
-        <aside className="quest-drawer">
-          <div className="quest-drawer-head">
-            <strong>Missões ({filteredTasks.length})</strong>
-            {activeTask && (
-              <button
-                className="hud-btn hud-btn--sm"
-                onClick={() => setSelectedTaskKey("")}
-              >
-                Limpar
-              </button>
-            )}
-          </div>
-
-          <input
-            type="text"
-            className="quest-search"
-            placeholder="Buscar missão ou trader..."
-            value={taskQuery}
-            onChange={(e) => setTaskQuery(e.target.value)}
-          />
-
-          {activeTask && (
-            <div className="quest-active-card">
-              <div className="quest-active-title">{activeTask.name}</div>
-              <div className="quest-active-meta">
-                {activeMarkers.length > 0
-                  ? `${activeMarkers.length} ponto(s) no mapa`
-                  : "Sem coordenadas neste payload"}
-              </div>
-              {activeMarkers.length > 0 && (
-                <button
-                  className="hud-btn hud-btn--sm"
-                  onClick={handleFocusFirstMarker}
-                >
-                  Focar objetivo
-                </button>
-              )}
-            </div>
-          )}
-
-          <div className="quest-list">
-            {filteredTasks.slice(0, 150).map((task, idx) => {
-              const key = task.id ?? `${task.name}-${idx}`;
-              const isSelected = key === selectedTaskKey;
-              return (
-                <button
-                  key={key}
-                  onClick={() => setSelectedTaskKey(isSelected ? "" : key)}
-                  className={`quest-item ${isSelected ? "is-selected" : ""}`}
-                >
-                  <div className="quest-item-title">{task.name}</div>
-                  {task.trader?.name && (
-                    <div className="quest-item-trader">{task.trader.name}</div>
-                  )}
-                </button>
-              );
-            })}
-            {filteredTasks.length === 0 && (
-              <div className="quest-empty">
-                Nenhuma missão encontrada para esse filtro.
-              </div>
-            )}
-          </div>
-        </aside>
-      )}
-
+    <div className={rootClass}>
       <MapCanvas
         position={position}
         viewOffset={viewOffset}
@@ -778,11 +446,112 @@ function App() {
         onManualPan={() => setFollowPlayer(false)}
         mapNormalizedName={selectedMap}
         mapOpacity={mapOpacity}
-        markers={activeMarkers}
+        questMarkers={mapQuestMarkers}
+        selectedTaskId={selectedTaskKey || null}
         extracts={visibleExtracts}
         radarMode={radarMode}
         level={activeLevel}
         positionAgeSec={positionAgeSec}
+      />
+
+      <TopBar
+        mapOptions={mapOptions}
+        selectedMap={selectedMap}
+        onSelectMap={setSelectedMap}
+        levelName={activeLevel?.name ?? null}
+        positionAgeSec={positionAgeSec}
+        activeQuestsHere={activeQuestsHere}
+        openPanel={openPanel}
+        onTogglePanel={togglePanel}
+      />
+
+      {openPanel === "quests" && (
+        <QuestPanel
+          onClose={() => setOpenPanel(null)}
+          items={questItems}
+          counts={{
+            active: questLists.active.length,
+            map: questLists.map.length,
+            all: tasks.length,
+          }}
+          filter={questFilter}
+          onFilter={setQuestFilter}
+          query={taskQuery}
+          onQuery={setTaskQuery}
+          selectedKey={selectedTaskKey}
+          onSelect={setSelectedTaskKey}
+          showActiveOnMap={showActiveQuests}
+          onShowActiveOnMap={setShowActiveQuests}
+          mapKey={selectedMap}
+          mapName={mapName}
+          currentFloor={activeLevel?.name ?? null}
+          selectedMarkers={selectedMarkers}
+          onFocusMarker={focusMarker}
+          onSetActive={setQuestActive}
+          logsHaveProgress={(questHistory?.events.length ?? 0) > 0}
+          scanning={questHistory?.scanning ?? false}
+        />
+      )}
+
+      {openPanel === "settings" && (
+        <SettingsPanel
+          onClose={() => setOpenPanel(null)}
+          extractFilter={extractFilter}
+          onExtractFilter={setExtractFilter}
+          radarMode={radarMode}
+          onRadarMode={setRadarMode}
+          followPlayer={followPlayer}
+          onFollowPlayer={setFollowPlayer}
+          mapOpacity={mapOpacity}
+          onMapOpacity={setMapOpacity}
+          autoHide={autoHide}
+          onAutoHide={setAutoHide}
+          onSnap={handleSnap}
+          autoDetectMap={autoDetectMap}
+          onAutoDetectMap={setAutoDetectMap}
+          deleteScreenshots={deleteScreenshots}
+          onDeleteScreenshots={setDeleteScreenshots}
+          logsDir={logsDir}
+          onLogsDir={setLogsDir}
+          watchStatus={watchStatus}
+          questHistory={questHistory}
+          activeQuestTotal={questLists.active.length}
+          position={position}
+          levelName={activeLevel?.name ?? null}
+          dataStatus={dataStatus}
+          onMock={handleMock}
+          onSync={() => void loadData(true)}
+        />
+      )}
+
+      <MapControls
+        radarMode={radarMode}
+        onToggleRadar={() => setRadarMode((v) => !v)}
+        onZoomIn={() => zoomBy(1.2)}
+        onZoomOut={() => zoomBy(1 / 1.2)}
+        followPlayer={followPlayer}
+        onToggleFollow={toggleFollow}
+      />
+
+      {clickThrough && (
+        <div className="click-through-pill" role="status">
+          Cliques passam para o jogo · F9 para voltar
+        </div>
+      )}
+
+      {toast && (
+        <div key={toast.id} className={`toast toast--${toast.tone}`} role="status">
+          {toast.text}
+        </div>
+      )}
+
+      <div
+        className="resize-grip ui-autohide"
+        onPointerDown={(e) => {
+          if (e.button === 0) startWindowResize();
+        }}
+        title="Arraste para redimensionar"
+        aria-hidden="true"
       />
     </div>
   );

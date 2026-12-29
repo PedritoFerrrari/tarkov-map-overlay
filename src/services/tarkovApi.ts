@@ -403,6 +403,7 @@ function normalizeObjectives(
       id,
       description,
       type: typeof obj.type === "string" ? obj.type : undefined,
+      optional: obj.optional === true,
       maps,
       zones,
       possibleLocations,
@@ -525,9 +526,15 @@ export function normalizeExtracts(
       if (!isRecord(t)) continue;
       const pos = normalizeCoord(t.position);
       if (!pos) continue;
+      let name = translate(t.description);
+      // Transits novos às vezes vêm sem tradução ("tr_woods_eol_01_DESC"): usa o destino.
+      if (/^tr_\w+_desc$/i.test(name) && typeof t.map === "string") {
+        const dest = translate(`${t.map} Name`);
+        name = dest && dest !== `${t.map} Name` ? `Transit to ${dest}` : "Transit";
+      }
       list.push({
         id: uniqueId(`transit-${String(t.id ?? list.length)}`),
-        name: translate(t.description),
+        name,
         faction: "transit",
         x: pos.x,
         y: pos.y ?? 0,

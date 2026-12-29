@@ -15,8 +15,11 @@
         "title": "tarkov-overlay",
         "width": 800,
         "height": 600,
+        "minWidth": 320,
+        "minHeight": 320,
         "transparent": true,
         "decorations": false,
+        "shadow": false,
         "alwaysOnTop": true
       }
     ],

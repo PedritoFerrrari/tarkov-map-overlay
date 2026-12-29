@@ -3,6 +3,9 @@ export interface LabelPoint {
   x: number;
   y: number;
   text: string;
+  /** Tamanho da fonte e deslocamento do texto, quando diferentes do padrão da chamada. */
+  size?: number;
+  dx?: number;
 }
 
 interface Box {
@@ -26,11 +29,13 @@ export function visibleLabels(
 ): boolean[] {
   const placed: Box[] = [];
   return points.map((p) => {
+    const size = p.size ?? fontSize;
+    const dx = p.dx ?? offsetX;
     const box: Box = {
-      x1: p.x + offsetX,
-      y1: p.y + 4 - fontSize,
-      x2: p.x + offsetX + p.text.length * fontSize * CHAR_WIDTH,
-      y2: p.y + 4 + fontSize * 0.3,
+      x1: p.x + dx,
+      y1: p.y + 4 - size,
+      x2: p.x + dx + p.text.length * size * CHAR_WIDTH,
+      y2: p.y + 4 + size * 0.3,
     };
     const collides = placed.some(
       (b) => box.x1 < b.x2 && box.x2 > b.x1 && box.y1 < b.y2 && box.y2 > b.y1

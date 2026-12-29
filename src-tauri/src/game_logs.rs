@@ -5,7 +5,10 @@
 //!   `...|application|scene preset path:maps/customs_preset.bundle ...`
 //!   `...|application|TRACE-NetworkGameCreate profileStatus: '... Location: bigmap, ...'`
 //! O frontend converte esses ids na chave do mapa (mapKeyFromGameId).
+//!
+//! O mesmo laço acompanha o notifications log da pasta mais recente (missões, ver quests.rs).
 
+use crate::quests::{self, NotificationParser};
 use crate::{lock, SharedState};
 use regex::Regex;
 use serde::Serialize;
@@ -109,10 +112,12 @@ pub fn find_logs_dir(custom: Option<&Path>) -> Option<PathBuf> {
     }
 }
 
-/// Pasta `log_...` mais recente (pela data no nome; a hora não tem zero à esquerda).
-pub fn latest_log_folder(logs_dir: &Path) -> Option<PathBuf> {
-    fs::read_dir(logs_dir)
-        .ok()?
+/// Pastas `log_...` em ordem cronológica (pela data no nome; a hora não tem zero à esquerda).
+pub fn log_folders(logs_dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(logs_dir) else {
+        return Vec::new();
+    };
+    let mut folders: Vec<(Vec<u32>, PathBuf)> = entries
         .filter_map(Result::ok)
         .filter(|e| e.path().is_dir())
         .filter_map(|e| {
@@ -121,8 +126,13 @@ pub fn latest_log_folder(logs_dir: &Path) -> Option<PathBuf> {
             let key: Vec<u32> = (1..=6).filter_map(|i| c[i].parse().ok()).collect();
             Some((key, e.path()))
         })
-        .max_by(|a, b| a.0.cmp(&b.0))
-        .map(|(_, path)| path)
+        .collect();
+    folders.sort_by(|a, b| a.0.cmp(&b.0));
+    folders.into_iter().map(|(_, path)| path).collect()
+}
+
+pub fn latest_log_folder(logs_dir: &Path) -> Option<PathBuf> {
+    log_folders(logs_dir).pop()
 }
 
 /// O application log mais recente da pasta (`... application_000.log`, `..._001.log`, ...).
@@ -180,6 +190,19 @@ impl Tail {
     }
 }
 
+/// Linhas do application log que interessam fora do mapa: troca de perfil (missões).
+fn watch_profile(app: &AppHandle, state: &SharedState, logs_dir: &Path, lines: &[String]) {
+    let mut mode = None;
+    for line in lines {
+        if let Some(m) = quests::parse_session_mode(line) {
+            mode = Some(m);
+        }
+        if let Some(profile) = quests::parse_profile_line(line) {
+            quests::note_profile(app, state, logs_dir, profile, mode.clone());
+        }
+    }
+}
+
 fn emit(app: &AppHandle, state: &SharedState, game_id: String, source: &'static str, initial: bool) {
     println!("Mapa detetado no log: {game_id} ({source}{})", if initial { ", leitura inicial" } else { "" });
     lock(&state.status).last_map_id = Some(game_id.clone());
@@ -193,6 +216,7 @@ pub fn start_watcher(app: AppHandle, state: SharedState) {
         let mut last_dir_search: Option<Instant> = None;
         let mut last_folder_check: Option<Instant> = None;
         let mut tail: Option<Tail> = None;
+        let mut notifications: Option<(Tail, NotificationParser)> = None;
 
         loop {
             let custom = lock(&state.settings).custom_logs_dir.clone();
@@ -202,7 +226,11 @@ pub fn start_watcher(app: AppHandle, state: SharedState) {
                 let found = find_logs_dir(custom.as_deref());
                 if found != logs_dir {
                     tail = None;
+                    notifications = None;
                     last_folder_check = None;
+                    if let Some(dir) = &found {
+                        quests::spawn_scan(app.clone(), state.clone(), dir.clone());
+                    }
                 }
                 logs_dir = found;
                 used_custom = Some(custom);
@@ -217,19 +245,23 @@ pub fn start_watcher(app: AppHandle, state: SharedState) {
             if let Some(dir) = &logs_dir {
                 if last_folder_check.is_none_or(|t| t.elapsed() >= FOLDER_CHECK) {
                     last_folder_check = Some(Instant::now());
-                    let latest = latest_log_folder(dir).and_then(|f| application_log(&f));
+                    let folder = latest_log_folder(dir);
+                    let notifications_path = folder.as_deref().and_then(quests::notifications_log);
+                    if notifications_path.as_ref() != notifications.as_ref().map(|(t, _)| &t.path) {
+                        // Lido desde o início: o que já estava no histórico é ignorado (merge).
+                        notifications = notifications_path
+                            .map(|p| (Tail::new(p), NotificationParser::default()));
+                    }
+                    let latest = folder.and_then(|f| application_log(&f));
                     if latest.as_ref() != tail.as_ref().map(|t| &t.path) {
                         lock(&state.status).log_file =
                             latest.as_ref().map(|p| p.display().to_string());
                         tail = latest.map(|path| {
                             // Leitura inicial: só interessa o último mapa carregado neste log.
                             let mut t = Tail::new(path);
-                            let last = t
-                                .read_new_lines()
-                                .unwrap_or_default()
-                                .iter()
-                                .filter_map(|l| parse_map_line(l))
-                                .last();
+                            let lines = t.read_new_lines().unwrap_or_default();
+                            watch_profile(&app, &state, dir, &lines);
+                            let last = lines.iter().filter_map(|l| parse_map_line(l)).last();
                             if let Some((id, source)) = last {
                                 emit(&app, &state, id, source, true);
                             }
@@ -240,11 +272,22 @@ pub fn start_watcher(app: AppHandle, state: SharedState) {
                 if let Some(t) = &mut tail {
                     match t.read_new_lines() {
                         Ok(lines) => {
+                            watch_profile(&app, &state, dir, &lines);
                             for (id, source) in lines.iter().filter_map(|l| parse_map_line(l)) {
                                 emit(&app, &state, id, source, false);
                             }
                         }
                         Err(_) => tail = None,
+                    }
+                }
+                if let Some((t, parser)) = &mut notifications {
+                    match t.read_new_lines() {
+                        Ok(lines) => {
+                            for event in lines.iter().filter_map(|l| parser.feed(l)) {
+                                quests::record_live(&app, &state, event);
+                            }
+                        }
+                        Err(_) => notifications = None,
                     }
                 }
             }
@@ -302,6 +345,18 @@ mod tests {
         }
         let latest = latest_log_folder(&logs).unwrap();
         assert!(latest.ends_with("log_2024.12.29_10-01-00_0.16.0.1"), "{latest:?}");
+        let names: Vec<String> = log_folders(&logs)
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "log_2024.12.28_23-59-59_0.16.0.1",
+                "log_2024.12.29_9-05-00_0.16.0.1",
+                "log_2024.12.29_10-01-00_0.16.0.1"
+            ]
+        );
         fs::remove_dir_all(&logs).unwrap();
     }
 

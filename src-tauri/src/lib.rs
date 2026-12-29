@@ -1,14 +1,22 @@
 mod game_logs;
+mod quests;
 mod screenshots;
 mod tarkov_data;
 
 use serde::Serialize;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::{Emitter, Manager, State};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::{Emitter, Manager, State, WindowEvent};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
+
+/// O que a janela lembra entre aberturas.
+fn window_state_flags() -> StateFlags {
+    StateFlags::POSITION | StateFlags::SIZE
+}
 
 /// Opções vindas da interface (o frontend guarda-as no localStorage e envia ao iniciar).
 #[derive(Default)]
@@ -32,6 +40,9 @@ pub struct WatchStatus {
 pub struct Shared {
     pub settings: Mutex<Settings>,
     pub status: Mutex<WatchStatus>,
+    pub quests: Mutex<quests::QuestHistory>,
+    /// Cada releitura do histórico ganha um número; só a mais nova grava o resultado.
+    pub quest_scan_generation: AtomicU64,
 }
 
 pub type SharedState = Arc<Shared>;
@@ -58,6 +69,11 @@ fn configure_watchers(
 #[tauri::command]
 fn get_watch_status(state: State<'_, SharedState>) -> WatchStatus {
     lock(&state.status).clone()
+}
+
+#[tauri::command]
+fn get_quest_history(state: State<'_, SharedState>) -> quests::QuestHistory {
+    lock(&state.quests).clone()
 }
 
 /// Simula um screenshot na posição dada (o frontend manda um ponto do mapa selecionado).
@@ -87,8 +103,22 @@ pub fn run() {
     let click_through = Arc::new(AtomicBool::new(false));
     let click_through_for_setup = Arc::clone(&click_through);
     let shared: SharedState = Arc::new(Shared::default());
+    // Posição/tamanho mudaram desde a última gravação (gravado a cada 2 s, não só ao fechar,
+    // para não perder a posição se o app for encerrado à força).
+    let window_dirty = Arc::new(AtomicBool::new(false));
+    let window_dirty_for_events = Arc::clone(&window_dirty);
 
     tauri::Builder::default()
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(window_state_flags())
+                .build(),
+        )
+        .on_window_event(move |_window, event| {
+            if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
+                window_dirty_for_events.store(true, Ordering::Relaxed);
+            }
+        })
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, shortcut, event| {
@@ -125,12 +155,23 @@ pub fn run() {
                 let _ = window.set_ignore_cursor_events(initial);
             }
 
+            let handle = app.handle().clone();
+            thread::spawn(move || loop {
+                thread::sleep(Duration::from_secs(2));
+                if window_dirty.swap(false, Ordering::Relaxed) {
+                    if let Err(e) = handle.save_window_state(window_state_flags()) {
+                        eprintln!("Falha ao salvar posição da janela: {e}");
+                    }
+                }
+            });
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             create_mock_screenshot,
             configure_watchers,
             get_watch_status,
+            get_quest_history,
             tarkov_data::fetch_tarkov_data
         ])
         .run(tauri::generate_context!())

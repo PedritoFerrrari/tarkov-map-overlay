@@ -7,17 +7,15 @@ import {
   worldToMap,
 } from "../data/mapCalibrations";
 import { getMapLevels, MapLevel } from "../data/mapLevels";
-import { ExtractFaction, MapExtract, MapMarker, PlayerPosition } from "../types";
-import { visibleLabels } from "./labelLayout";
+import type { QuestMarker } from "../data/quests";
+import { MapExtract, PlayerPosition } from "../types";
+import { LabelPoint, visibleLabels } from "./labelLayout";
 import { useLevelSvgUrl } from "./levelSvg";
+import { EXTRACT_COLORS, PLAYER_COLOR, QUEST_COLOR } from "./mapColors";
 import { AGE_LABEL_AFTER_SEC, formatAge, positionOpacity } from "./positionAge";
 
-const EXTRACT_COLORS: Record<ExtractFaction, string> = {
-  pmc: "#4ade80",
-  scav: "#fb923c",
-  shared: "#2dd4bf",
-  transit: "#c084fc",
-};
+/** Objetivos noutro andar ficam assim, para não confundir com o que está ao alcance. */
+const OTHER_FLOOR_OPACITY = 0.45;
 
 const LABEL_STROKE = {
   paintOrder: "stroke",
@@ -39,7 +37,10 @@ interface MapCanvasProps {
   onManualPan: () => void;
   mapNormalizedName: string;
   mapOpacity: number;
-  markers: MapMarker[];
+  /** Objetivos de missões neste mapa (ativas e a selecionada). */
+  questMarkers: QuestMarker[];
+  /** Missão aberta no painel: os pontos dela ficam em destaque, com o texto do objetivo. */
+  selectedTaskId?: string | null;
   /** Extrações e transits do mapa, já filtrados por facção. */
   extracts?: MapExtract[];
   radarMode?: boolean;
@@ -58,7 +59,8 @@ export function MapCanvas({
   onManualPan,
   mapNormalizedName,
   mapOpacity,
-  markers,
+  questMarkers,
+  selectedTaskId = null,
   extracts = [],
   radarMode = false,
   level = null,
@@ -181,11 +183,48 @@ export function MapCanvas({
 
   const imageTopLeft = mapToScreen(imageRect);
 
+  // Andar de referência: o do jogador, ou o térreo sem posição.
+  const currentFloor = level?.name ?? null;
+  const quests = questMarkers
+    .map((m) => {
+      const selected = m.taskId === selectedTaskId;
+      const otherFloor = m.level !== undefined && m.level !== currentFloor;
+      const text = selected ? truncate(m.label, 34) : truncate(m.taskName, 26);
+      return {
+        marker: m,
+        selected,
+        otherFloor,
+        screen: worldToScreen(m.x, m.z),
+        text: otherFloor ? `${text} · ${m.level ?? "Térreo"}` : text,
+      };
+    })
+    // Os da missão selecionada são desenhados por cima e ganham a disputa pelos rótulos.
+    .sort((a, b) => Number(a.selected) - Number(b.selected));
+
   const extractPoints = extracts.map((e) => ({
     ...worldToScreen(e.x, e.z),
     text: truncate(e.name, 26),
   }));
-  const extractLabelShown = visibleLabels(extractPoints);
+
+  const questLabelPoints: LabelPoint[] = quests.map((q) => ({
+    ...q.screen,
+    text: q.text,
+    size: q.selected ? 11 : 10,
+    dx: 11,
+  }));
+  // Prioridade dos rótulos: missão selecionada, outras missões, extrações.
+  const questOrder = quests.map((q, i) => ({ p: questLabelPoints[i], kind: "quest" as const, i, q }));
+  const labelOrder = [
+    ...questOrder.filter((o) => o.q.selected),
+    ...questOrder.filter((o) => !o.q.selected),
+    ...extractPoints.map((p, i) => ({ p, kind: "extract" as const, i })),
+  ];
+  const shownFlags = visibleLabels(labelOrder.map((o) => o.p));
+  const questLabelShown = new Array<boolean>(quests.length).fill(false);
+  const extractLabelShown = new Array<boolean>(extracts.length).fill(false);
+  labelOrder.forEach((o, k) => {
+    (o.kind === "quest" ? questLabelShown : extractLabelShown)[o.i] = shownFlags[k];
+  });
 
   return (
     <div
@@ -244,6 +283,10 @@ export function MapCanvas({
             {level.name}
             {!level.svgLayer && " (sem planta)"}
           </div>
+        )}
+
+        {!position && (
+          <div className="map-hint">Tire um print no jogo para mostrar sua posição</div>
         )}
 
         <svg
@@ -330,25 +373,57 @@ export function MapCanvas({
             );
           })}
 
-          {markers.map((marker) => {
-            const pt = worldToScreen(marker.x, marker.z);
-            return (
-              <g key={marker.id} transform={`translate(${pt.x}, ${pt.y})`}>
-                <circle r={radarMode ? 11 : 13} fill="rgba(255, 183, 3, 0.22)" />
-                <circle r={6} fill="#ffb703" stroke="#0f172a" strokeWidth={2} />
+          {quests.map(({ marker, selected, otherFloor }) =>
+            marker.outline ? (
+              <polygon
+                key={`${marker.id}-outline`}
+                points={marker.outline
+                  .map((c) => {
+                    const pt = worldToScreen(c.x, c.z);
+                    return `${pt.x},${pt.y}`;
+                  })
+                  .join(" ")}
+                fill={QUEST_COLOR}
+                fillOpacity={selected ? 0.22 : 0.12}
+                stroke={QUEST_COLOR}
+                strokeOpacity={otherFloor ? 0.5 : 0.9}
+                strokeWidth={selected ? 1.6 : 1.1}
+                strokeDasharray={otherFloor ? "4 3" : undefined}
+                opacity={otherFloor ? OTHER_FLOOR_OPACITY : 1}
+              />
+            ) : null
+          )}
+
+          {quests.map(({ marker, selected, otherFloor, screen, text }, i) => (
+            <g
+              key={marker.id}
+              className={`map-quest ${selected ? "is-selected" : ""}`}
+              transform={`translate(${screen.x}, ${screen.y})`}
+              opacity={otherFloor ? OTHER_FLOOR_OPACITY : 1}
+            >
+              {selected && <circle r={radarMode ? 11 : 13} fill={QUEST_COLOR} fillOpacity={0.22} />}
+              <circle
+                r={selected ? 6 : 4.5}
+                fill={QUEST_COLOR}
+                stroke="#0f172a"
+                strokeWidth={selected ? 2 : 1.5}
+                strokeDasharray={otherFloor ? "2 1.5" : undefined}
+              />
+              {questLabelShown[i] && (
                 <text
                   x={11}
                   y={4}
-                  fill="#fef3c7"
-                  fontSize={11}
+                  fill={selected ? "#fef3c7" : "#fde9b8"}
+                  fontSize={selected ? 11 : 10}
                   fontWeight={600}
                   style={LABEL_STROKE}
                 >
-                  {truncate(marker.label, 34)}
+                  {text}
                 </text>
-              </g>
-            );
-          })}
+              )}
+              <title>{`${marker.taskName}: ${marker.label}${marker.optional ? " (opcional)" : ""}`}</title>
+            </g>
+          ))}
 
           {position && (
             <g
@@ -359,7 +434,7 @@ export function MapCanvas({
               <polygon
                 points="0,-16 10,11 0,5 -10,11"
                 transform={`rotate(${headingToScreenDeg(cal, position.yaw)})`}
-                fill="#38bdf8"
+                fill={PLAYER_COLOR}
                 stroke="#082f49"
                 strokeWidth={2}
               />
