@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
+  ExtractFaction,
+  MapExtract,
   MapInfo,
   TaskInfo,
   TaskObjective,
@@ -9,7 +11,12 @@ import {
 export interface TarkovDataPayload {
   maps: MapInfo[];
   tasks: TaskInfo[];
-  source: "rust" | "fallback";
+  /** Extrações e transições por chave de mapa ("customs", "labs"...). */
+  extracts: Record<string, MapExtract[]>;
+  /** network = baixado agora; cache = última cópia salva (sem internet); fallback = nada. */
+  source: "network" | "cache" | "fallback";
+  /** Quando os dados foram baixados (segundos Unix). */
+  fetchedAt?: number;
   error?: string;
 }
 
@@ -26,17 +33,20 @@ const KNOWN_MAPS: MapInfo[] = [
   { name: "Labs", normalizedName: "labs" },
 ];
 
+// IDs de mapa da BSG, conferidos com a API do tarkov.dev (json.tarkov.dev/regular/maps).
 const BSG_MAP_ID_TO_NORM: Record<string, string> = {
-  "55f2d3fd4bdc2dd4048b4561": "customs",
-  "56f40101d2720b2a4d8b45d6": "woods",
+  "56f40101d2720b2a4d8b45d6": "customs",
+  "5704e3c2d2720bac5b8b4567": "woods",
   "5714dbc024597771384a510d": "interchange",
-  "5704cf61d2720bac5b8b4567": "reserve",
-  "5704cfbe2d77716b6268b4567": "shoreline",
-  "5704e554d2720bac5b8b456e": "lighthouse",
-  "5714dc342459777137212e12": "streets-of-tarkov",
-  "65b8d6f5c4175c71770c76e8": "ground-zero",
-  "559472764bdc2d8a408b457d": "factory",
-  "566abbc64bdc2d92178b4576": "labs",
+  "5704e5fad2720bc05b8b4567": "reserve",
+  "5704e554d2720bac5b8b456e": "shoreline",
+  "5704e4dad2720bb55b8b4567": "lighthouse",
+  "5714dc692459777137212e12": "streets-of-tarkov",
+  "653e6760052c01c1c805532f": "ground-zero",
+  "65b8d6f5cdde2479cb2a3125": "ground-zero",
+  "55f2d3fd4bdc2d5f408b4567": "factory",
+  "59fc81d786f774390775787e": "factory",
+  "5b0fc42d86f7744a585f9105": "labs",
 };
 
 const KNOWN_MAP_KEYS = new Set(
@@ -421,6 +431,7 @@ function normalizeTasks(
     if (typeof traderRaw === "string" && traderRaw.trim()) {
       const resolvedTrader = lookupDict(tradersDict, tradersLower, [
         traderRaw.trim(),
+        `${traderRaw.trim()} Nickname`,
         `${traderRaw.trim()} Name`,
         `${traderRaw.trim()} name`,
       ]);
@@ -456,6 +467,79 @@ function normalizeTasks(
   });
 }
 
+const EXTRACT_FACTIONS: ExtractFaction[] = ["pmc", "scav", "shared"];
+
+/**
+ * Extrações (e transições para outros mapas) de cada mapa. As variantes (Factory noturno,
+ * Ground Zero 21+...) têm as mesmas saídas, então fica a do mapa principal.
+ */
+export function normalizeExtracts(
+  rawMaps: unknown,
+  mapsDict: Record<string, string>
+): Record<string, MapExtract[]> {
+  const lower = buildLowerDict(mapsDict);
+  const translate = (key: unknown) =>
+    typeof key === "string"
+      ? lookupDict(mapsDict, lower, [key]) ?? key
+      : "";
+
+  const entries = collectionToEntries(rawMaps).map(([key, map]) => {
+    const id = typeof map.id === "string" ? map.id : key;
+    const mapKey = BSG_MAP_ID_TO_NORM[id.toLowerCase()];
+    const norm = typeof map.normalizedName === "string" ? map.normalizedName : "";
+    const primary = norm === mapKey || (mapKey === "labs" && norm === "the-lab");
+    return { mapKey, map, primary };
+  });
+  // Mapas principais primeiro, para as variantes só preencherem o que faltar.
+  entries.sort((a, b) => Number(b.primary) - Number(a.primary));
+
+  const result: Record<string, MapExtract[]> = {};
+  for (const { mapKey, map } of entries) {
+    if (!mapKey || result[mapKey]) continue;
+    const list: MapExtract[] = [];
+    // A mesma saída pode vir duas vezes com o mesmo id (ex.: Gate 3 do Factory, PMC e Scav).
+    const seen = new Set<string>();
+    const uniqueId = (base: string) => {
+      let id = base;
+      for (let n = 2; seen.has(id); n++) id = `${base}-${n}`;
+      seen.add(id);
+      return id;
+    };
+
+    for (const e of Array.isArray(map.extracts) ? map.extracts : []) {
+      if (!isRecord(e)) continue;
+      const pos = normalizeCoord(e.position);
+      if (!pos) continue;
+      const faction = EXTRACT_FACTIONS.find((f) => f === e.faction) ?? "shared";
+      list.push({
+        id: uniqueId(`${faction}-${String(e.id ?? list.length)}`),
+        name: translate(e.name),
+        faction,
+        x: pos.x,
+        y: pos.y ?? 0,
+        z: pos.z,
+      });
+    }
+
+    for (const t of Array.isArray(map.transits) ? map.transits : []) {
+      if (!isRecord(t)) continue;
+      const pos = normalizeCoord(t.position);
+      if (!pos) continue;
+      list.push({
+        id: uniqueId(`transit-${String(t.id ?? list.length)}`),
+        name: translate(t.description),
+        faction: "transit",
+        x: pos.x,
+        y: pos.y ?? 0,
+        z: pos.z,
+      });
+    }
+
+    result[mapKey] = list;
+  }
+  return result;
+}
+
 export async function fetchTarkovData(): Promise<TarkovDataPayload> {
   try {
     const raw = await invoke<unknown>("fetch_tarkov_data");
@@ -464,6 +548,7 @@ export async function fetchTarkovData(): Promise<TarkovDataPayload> {
       return {
         maps: KNOWN_MAPS,
         tasks: [],
+        extracts: {},
         source: "fallback",
         error: "Payload inválido retornado pelo Rust",
       };
@@ -491,13 +576,17 @@ export async function fetchTarkovData(): Promise<TarkovDataPayload> {
     return {
       maps: dedupedMaps.length > 0 ? dedupedMaps : KNOWN_MAPS,
       tasks,
-      source: "rust",
+      extracts: normalizeExtracts(root.maps, mapsDict),
+      source: root.source === "cache" ? "cache" : "network",
+      fetchedAt: typeof root.fetchedAt === "number" ? root.fetchedAt : undefined,
+      error: typeof root.error === "string" ? root.error : undefined,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return {
       maps: KNOWN_MAPS,
       tasks: [],
+      extracts: {},
       source: "fallback",
       error: msg,
     };

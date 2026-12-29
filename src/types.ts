@@ -48,3 +48,13 @@ export interface MapMarker {
   z: number;
   mapNormalizedName?: string;
 }
+export type ExtractFaction = "pmc" | "scav" | "shared" | "transit";
+
+export interface MapExtract {
+  id: string;
+  name: string;
+  faction: ExtractFaction;
+  x: number;
+  y: number;
+  z: number;
+}

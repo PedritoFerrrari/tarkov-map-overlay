@@ -1,0 +1,398 @@
+{
+ "fetchedAt": 1798544911,
+ "maps": {
+  "55f2d3fd4bdc2d5f408b4567": {
+   "extracts": [
+    {
+     "faction": "pmc",
+     "id": "4b93f765fc6e0b6379679b3c827074d4e57ff680",
+     "name": "Gate m",
+     "position": {
+      "x": -17.53,
+      "y": 1.99,
+      "z": -61.27
+     }
+    },
+    {
+     "faction": "pmc",
+     "id": "f261d229a5b13a3292a4a49dced2a4949dfc342b",
+     "name": "Cellars",
+     "position": {
+      "x": 73.89,
+      "y": -3.29,
+      "z": -29.08
+     }
+    },
+    {
+     "faction": "scav",
+     "id": "f16ce849a9d153a8813b6bf6a049d530f1cc44c2",
+     "name": "Gate 3",
+     "position": {
+      "x": 58.71,
+      "y": 1.59,
+      "z": 60.87
+     }
+    },
+    {
+     "faction": "pmc",
+     "id": "f16ce849a9d153a8813b6bf6a049d530f1cc44c2",
+     "name": "Gate 3",
+     "position": {
+      "x": 58.43,
+      "y": 3.17,
+      "z": 63.3
+     }
+    }
+   ],
+   "id": "55f2d3fd4bdc2d5f408b4567",
+   "name": "55f2d3fd4bdc2d5f408b4567 Name",
+   "nameId": "factory4_day",
+   "normalizedName": "factory",
+   "transits": [
+    {
+     "description": "FAC_TRANSIT_12_DESC",
+     "id": "12",
+     "map": "5704e3c2d2720bac5b8b4567",
+     "position": {
+      "x": 24.36,
+      "y": 2.24,
+      "z": 60.22
+     }
+    }
+   ]
+  },
+  "59fc81d786f774390775787e": {
+   "extracts": [
+    {
+     "id": "0c8fea1d2d9b2cc660fc83de3f26bb146dde93ef",
+     "name": "Cellars",
+     "position": {
+      "x": 73.89422,
+      "y": -3.2876668,
+      "z": -29.0818882
+     }
+    },
+    {
+     "id": "51ab65d13d6e1b2ffcd590d1fee5bef867f1738d",
+     "name": "Gate 3",
+     "position": {
+      "x": 58.709,
+      "y": 1.59233332,
+      "z": 60.86811
+     }
+    },
+    {
+     "id": "51ab65d13d6e1b2ffcd590d1fee5bef867f1738d",
+     "name": "Gate 3",
+     "position": {
+      "x": 58.43222,
+      "y": 3.17233324,
+      "z": 63.29811
+     }
+    },
+    {
+     "id": "c3c1ddd12a9034eb3f5db817c25f0b20217760fa",
+     "name": "Camera Bunker Door",
+     "position": {
+      "x": -15.71578,
+      "y": -1.64766669,
+      "z": 40.1081123
+     }
+    }
+   ],
+   "id": "59fc81d786f774390775787e",
+   "name": "59fc81d786f774390775787e Name",
+   "nameId": "factory4_night",
+   "normalizedName": "night-factory",
+   "transits": [
+    {
+     "description": "FAC_TRANSIT_12_DESC",
+     "id": "12",
+     "map": "5704e3c2d2720bac5b8b4567",
+     "position": {
+      "x": 23.7,
+      "y": 0.84,
+      "z": 61.61
+     }
+    }
+   ]
+  },
+  "56f40101d2720b2a4d8b45d6": {
+   "extracts": [
+    {
+     "faction": "scav",
+     "id": "d2cefbb74bd24ffc53a1a3a148069483c5fae6cb",
+     "name": "ex_customs_scav_gasstation",
+     "position": {
+      "x": 310.71,
+      "y": -1.63,
+      "z": -174.95
+     }
+    },
+    {
+     "faction": "pmc",
+     "id": "f367bab752ed8474989104613d1151e9434f2bd4",
+     "name": "ex_customs_pmc_rail_milbase",
+     "position": {
+      "x": 489.06,
+      "y": 3.83,
+      "z": 221.39
+     }
+    },
+    {
+     "faction": "pmc",
+     "id": "ab12c1f902a669fb0c940820e8cc40d7131e3208",
+     "name": "ex_customs_pmc_crossroads",
+     "position": {
+      "x": -336.33,
+      "y": 2.19,
+      "z": -86.39
+     }
+    },
+    {
+     "faction": "scav",
+     "id": "92e7412193276c1044299b51d930440cdab835e4",
+     "name": "ex_customs_scav_admin",
+     "position": {
+      "x": 664.71,
+      "y": 2.88,
+      "z": -55.33
+     }
+    }
+   ],
+   "id": "56f40101d2720b2a4d8b45d6",
+   "name": "56f40101d2720b2a4d8b45d6 Name",
+   "nameId": "bigmap",
+   "normalizedName": "customs",
+   "transits": [
+    {
+     "description": "tr_customs_reserve_DESC",
+     "id": "9",
+     "map": "5704e5fad2720bc05b8b4567",
+     "position": {
+      "x": 650.64,
+      "y": 1.59,
+      "z": 124.94
+     }
+    }
+   ]
+  },
+  "5b0fc42d86f7744a585f9105": {
+   "extracts": [
+    {
+     "faction": "pmc",
+     "id": "e4449767a7b69f57de8efbd2cf7dd5ee11a8468d",
+     "name": "lab_Hangar_Gate",
+     "position": {
+      "x": -170.49,
+      "y": 5.54,
+      "z": -218.87
+     }
+    },
+    {
+     "faction": "shared",
+     "id": "9f0ea7a638bbcc3e2d855a66ef7a9f643cc06265",
+     "name": "lab_Elevator_Med",
+     "position": {
+      "x": -112.3,
+      "y": -3.11,
+      "z": -344.04
+     }
+    },
+    {
+     "faction": "pmc",
+     "id": "bb32a5dbbe8116e0765ed80a5ec7980e47676dc6",
+     "name": "lab_Vent",
+     "position": {
+      "x": -145.06,
+      "y": -2.46,
+      "z": -396.83
+     }
+    },
+    {
+     "faction": "shared",
+     "id": "aecf93f8def45d42877594c4170f5a71b5b41b39",
+     "name": "lab_Elevator_Cargo",
+     "position": {
+      "x": -111.79,
+      "y": 5.38,
+      "z": -408.55
+     }
+    }
+   ],
+   "id": "5b0fc42d86f7744a585f9105",
+   "name": "5b0fc42d86f7744a585f9105 Name",
+   "nameId": "laboratory",
+   "normalizedName": "the-lab",
+   "transits": [
+    {
+     "description": "LAB_TRANSIT_8_DESC",
+     "id": "8",
+     "map": "5714dc692459777137212e12",
+     "position": {
+      "x": -170.14,
+      "y": 1.18,
+      "z": -420.56
+     }
+    }
+   ]
+  }
+ },
+ "maps_en": {
+  "55f2d3fd4bdc2d5f408b4567 Name": "Factory",
+  "56f40101d2720b2a4d8b45d6 Name": "Customs",
+  "59fc81d786f774390775787e Name": "Night Factory",
+  "5b0fc42d86f7744a585f9105 Name": "The Lab",
+  "Camera Bunker Door": "Camera Bunker Door",
+  "Cellars": "Cellars",
+  "FAC_TRANSIT_12_DESC": "Transit to Woods",
+  "Gate 3": "Gate 3",
+  "Gate m": "Med Tent Gate",
+  "LAB_TRANSIT_8_DESC": "Transit to Streets of Tarkov",
+  "ex_customs_pmc_crossroads": "UN Checkpoint",
+  "ex_customs_pmc_rail_milbase": "Railroad to Reserve",
+  "ex_customs_scav_admin": "Administration Gate",
+  "ex_customs_scav_gasstation": "Old Gas Station",
+  "lab_Elevator_Cargo": "Cargo Elevator",
+  "lab_Elevator_Med": "Medical Block Elevator",
+  "lab_Hangar_Gate": "Hangar Gate",
+  "lab_Vent": "Ventilation Shaft",
+  "tr_customs_reserve_DESC": "Transit to Reserve"
+ },
+ "tasks": {
+  "5936d90786f7742b1420ba5b": {
+   "id": "5936d90786f7742b1420ba5b",
+   "map": null,
+   "name": "5936d90786f7742b1420ba5b name",
+   "objectives": [
+    {
+     "description": "5967379186f77463860dadd6",
+     "id": "5967379186f77463860dadd6",
+     "maps": [
+      "653e6760052c01c1c805532f",
+      "65b8d6f5cdde2479cb2a3125",
+      "5704e3c2d2720bac5b8b4567",
+      "5714dbc024597771384a510d",
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "optional": false,
+     "type": "shoot",
+     "zones": []
+    }
+   ],
+   "trader": "54cb50c76803fa8b248b4571",
+   "wikiLink": "https://escapefromtarkov.fandom.com/wiki/Debut"
+  },
+  "59689fbd86f7740d137ebfc4": {
+   "id": "59689fbd86f7740d137ebfc4",
+   "map": "56f40101d2720b2a4d8b45d6",
+   "name": "59689fbd86f7740d137ebfc4 name",
+   "objectives": [
+    {
+     "description": "5a3fb73b86f77458e0324376",
+     "id": "5a3fb73b86f77458e0324376",
+     "maps": [
+      "56f40101d2720b2a4d8b45d6"
+     ],
+     "optional": false,
+     "type": "visit",
+     "zones": [
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "outline": [
+        {
+         "x": 231.26,
+         "y": 2.92,
+         "z": 139.65
+        },
+        {
+         "x": 233.38,
+         "y": 2.92,
+         "z": 139.38
+        },
+        {
+         "x": 233.22,
+         "y": 2.92,
+         "z": 138.11
+        },
+        {
+         "x": 231.1,
+         "y": 2.92,
+         "z": 138.37
+        }
+       ],
+       "position": {
+        "x": 232.24,
+        "y": 3.39,
+        "z": 138.88
+       }
+      },
+      {
+       "map": "56f40101d2720b2a4d8b45d6",
+       "outline": [
+        {
+         "x": 231.26,
+         "y": 2.92,
+         "z": 139.65
+        },
+        {
+         "x": 233.38,
+         "y": 2.92,
+         "z": 139.38
+        },
+        {
+         "x": 233.22,
+         "y": 2.92,
+         "z": 138.11
+        },
+        {
+         "x": 231.1,
+         "y": 2.92,
+         "z": 138.37
+        }
+       ],
+       "position": {
+        "x": 232.24,
+        "y": 3.39,
+        "z": 138.88
+       }
+      }
+     ]
+    },
+    {
+     "description": "6a541b897b253a0f64adfafc",
+     "id": "6a541b897b253a0f64adfafc",
+     "optional": false,
+     "type": "giveItem"
+    }
+   ],
+   "trader": "54cb57776803fa99248b456e",
+   "wikiLink": "https://escapefromtarkov.fandom.com/wiki/Operation_Aquarius"
+  }
+ },
+ "tasks_en": {
+  "5936d90786f7742b1420ba5b name": "Debut",
+  "5967379186f77463860dadd6": "Eliminate Scavs on Woods, Ground Zero, Interchange, or Customs",
+  "59689fbd86f7740d137ebfc4 name": "Operation Aquarius",
+  "5a3fb73b86f77458e0324376": "Locate the water stockpile hidden inside one of the dorm rooms on Customs",
+  "6a541b897b253a0f64adfafc": "Hand over any found in raid drinking water items"
+ },
+ "traders_en": {
+  "54cb50c76803fa8b248b4571 Nickname": "Prapor",
+  "54cb57776803fa99248b456e Nickname": "Therapist",
+  "579dc571d53a0658a154fbec Nickname": "Fence",
+  "58330581ace78e27b8b10cee Nickname": "Skier",
+  "5935c25fb3acc3127c3d8cd9 Nickname": "Peacekeeper",
+  "5a7c2eca46aef81a7ca2145d Nickname": "Mechanic",
+  "5ac3b934156ae10c4430e83c Nickname": "Ragman",
+  "5c0647fdd443bc2504c2d371 Nickname": "Jaeger",
+  "638f541a29ffd1183d187f57 Nickname": "Lightkeeper",
+  "656f0f98d80a697f855d34b1 Nickname": "BTR Driver",
+  "6617beeaa9cfa777ca915b7c Nickname": "Ref",
+  "688246518448b05efd61d461 Nickname": "Mr. Kerman",
+  "688246958448b05efd61d462 Nickname": "Voevoda",
+  "68fe15910f29ba3fdbba9d54 Nickname": "Taran",
+  "68fe15990f29ba3fdbba9d55 Nickname": "Radio station",
+  "69e0d6cc77b63940375b9173 Nickname": "Survivor"
+ }
+}

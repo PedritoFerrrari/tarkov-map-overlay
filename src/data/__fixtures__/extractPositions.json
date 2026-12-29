@@ -1,0 +1,967 @@
+{
+ "factory": [
+  [
+   -17.53,
+   -61.27,
+   "Med Tent Gate"
+  ],
+  [
+   73.89,
+   -29.08,
+   "Cellars"
+  ],
+  [
+   58.71,
+   60.87,
+   "Gate 3"
+  ],
+  [
+   58.43,
+   63.3,
+   "Gate 3"
+  ],
+  [
+   48.03,
+   -28.86,
+   "Smugglers' Passage"
+  ],
+  [
+   23.76,
+   68.94,
+   "Courtyard Gate"
+  ],
+  [
+   -15.72,
+   40.11,
+   "Camera Bunker Door"
+  ],
+  [
+   44.89,
+   -53.48,
+   "Gate 2"
+  ],
+  [
+   17.83,
+   39.89,
+   "Office Window"
+  ],
+  [
+   -63.67,
+   55.88,
+   "Gate 0"
+  ],
+  [
+   24.36,
+   60.22,
+   "Transit to Woods"
+  ],
+  [
+   17.34,
+   -49.62,
+   "Transit to Customs"
+  ],
+  [
+   -27.01,
+   -42.75,
+   "Transit to The Lab"
+  ]
+ ],
+ "customs": [
+  [
+   310.71,
+   -174.95,
+   "Old Gas Station"
+  ],
+  [
+   489.06,
+   221.39,
+   "Railroad to Reserve"
+  ],
+  [
+   -336.33,
+   -86.39,
+   "UN Checkpoint"
+  ],
+  [
+   664.71,
+   -55.33,
+   "Administration Gate"
+  ],
+  [
+   181.77,
+   214.01,
+   "Old Road Gate"
+  ],
+  [
+   -10.25,
+   -138.45,
+   "RUAF Roadblock"
+  ],
+  [
+   -9.44,
+   -138.74,
+   "RUAF Roadblock"
+  ],
+  [
+   15.08,
+   126.29,
+   "Sniper Roadblock"
+  ],
+  [
+   205.59,
+   3.31,
+   "Factory Shacks"
+  ],
+  [
+   -336.18,
+   -86.27,
+   "Crossroads"
+  ],
+  [
+   341.57,
+   -25.85,
+   "Warehouse 4"
+  ],
+  [
+   106.97,
+   -43.62,
+   "Boiler Room Basement (Co-op)"
+  ],
+  [
+   140.63,
+   -322.83,
+   "Railroad Passage (Flare)"
+  ],
+  [
+   489.06,
+   221.39,
+   "Railroad to Reserve"
+  ],
+  [
+   -149.11,
+   46.68,
+   "Railroad to Port"
+  ],
+  [
+   62.26,
+   -174.48,
+   "Gate Near Medblock"
+  ],
+  [
+   200.98,
+   -153.09,
+   "ZB-1013"
+  ],
+  [
+   621.5,
+   -126.48,
+   "ZB-1011"
+  ],
+  [
+   -153.36,
+   -217.71,
+   "Railroad to Tarkov"
+  ],
+  [
+   644.88,
+   126.87,
+   "Reserve Checkpoint"
+  ],
+  [
+   -316.05,
+   -233.13,
+   "Trailer Park"
+  ],
+  [
+   181.08,
+   213.25,
+   "Dorms V-Ex"
+  ],
+  [
+   310.39,
+   -174.12,
+   "Old Gas Station"
+  ],
+  [
+   539.39,
+   200.34,
+   "Passage Between Rocks"
+  ],
+  [
+   625.57,
+   -127.71,
+   "ZB-1011"
+  ],
+  [
+   181.08,
+   213.25,
+   "UN Dorms V-Ex"
+  ],
+  [
+   -41.51,
+   122.67,
+   "Smugglers' Boat"
+  ],
+  [
+   -315.79,
+   -231.76,
+   "Trailer Park"
+  ],
+  [
+   462.47,
+   -112.25,
+   "Smugglers' Bunker (ZB-1012)"
+  ],
+  [
+   650.64,
+   124.94,
+   "Transit to Reserve"
+  ],
+  [
+   354.31,
+   -190.1,
+   "Transit to Factory"
+  ],
+  [
+   -334.22,
+   -211.95,
+   "Transit to Interchange"
+  ],
+  [
+   20.94,
+   139.61,
+   "Transit to Shoreline"
+  ]
+ ],
+ "woods": [
+  [
+   -389.16,
+   11.04,
+   "ZB-016"
+  ],
+  [
+   -535.24,
+   287.05,
+   "UN Roadblock South"
+  ],
+  [
+   -517.93,
+   149.19,
+   "Old Railway Depot"
+  ],
+  [
+   413.69,
+   242.17,
+   "Scav House"
+  ],
+  [
+   -509.36,
+   -35.33,
+   "Eastern Rocks"
+  ],
+  [
+   -60.67,
+   -764.79,
+   "Village Ford"
+  ],
+  [
+   -210.33,
+   -213.5,
+   "Mountain Stash"
+  ],
+  [
+   573.99,
+   -85.26,
+   "Power Line Passage (Flare)"
+  ],
+  [
+   349.04,
+   358.58,
+   "Outskirts"
+  ],
+  [
+   -536.12,
+   286.77,
+   "UN Roadblock South"
+  ],
+  [
+   220.43,
+   -705.8,
+   "Scav Bunker"
+  ],
+  [
+   -142.25,
+   422.4,
+   "RUAF Roadblock"
+  ],
+  [
+   347.16,
+   360.07,
+   "Outskirts"
+  ],
+  [
+   -142.5,
+   447.58,
+   "RUAF Gate"
+  ],
+  [
+   447.24,
+   57.46,
+   "ZB-014"
+  ],
+  [
+   195.55,
+   259.21,
+   "Dead Man's Place"
+  ],
+  [
+   -557.32,
+   -67.05,
+   "Abandoned UN Post"
+  ],
+  [
+   93.17,
+   -843.98,
+   "Friendship Bridge (Co-Op)"
+  ],
+  [
+   176.64,
+   215.86,
+   "Boat"
+  ],
+  [
+   -730.43,
+   129.32,
+   "Railway Bridge to Tarkov"
+  ],
+  [
+   -485.33,
+   -504.06,
+   "UN Bridge V-Ex"
+  ],
+  [
+   -557.32,
+   -67.05,
+   "UN Roadblock North"
+  ],
+  [
+   -485.33,
+   -504.06,
+   "Bridge V-Ex"
+  ],
+  [
+   -362.05,
+   361.18,
+   "Transit to Factory"
+  ],
+  [
+   254.29,
+   362.62,
+   "Transit to Reserve"
+  ],
+  [
+   496.04,
+   348.29,
+   "Transit to Lighthouse"
+  ],
+  [
+   -150.37,
+   403.41,
+   "Transit to Customs"
+  ],
+  [
+   -268.23,
+   -411.44,
+   "tr_woods_eol_01_DESC"
+  ],
+  [
+   -156.91,
+   -271.65,
+   "tr_woods_eol_02_DESC"
+  ]
+ ],
+ "lighthouse": [
+  [
+   6.27,
+   -869.48,
+   "Armored Train"
+  ],
+  [
+   -295.8,
+   420.6,
+   "Southern Road"
+  ],
+  [
+   -281.3,
+   420.8,
+   "Southern Road Landslide"
+  ],
+  [
+   -364.4,
+   -121.4,
+   "Path to Shoreline"
+  ],
+  [
+   -188.51,
+   -64.49,
+   "Mountain Pass"
+  ],
+  [
+   -377.29,
+   -643.19,
+   "Passage by the Lake"
+  ],
+  [
+   114.67,
+   -989.46,
+   "UN Checkpoint North"
+  ],
+  [
+   133.07,
+   286.84,
+   "Hideout Under the Landing Stage"
+  ],
+  [
+   -364.4,
+   -121.4,
+   "Passage to Shoreline"
+  ],
+  [
+   180.66,
+   -485.94,
+   "Scav Hideout at the Grotto"
+  ],
+  [
+   -152.56,
+   -794.1,
+   "Industrial Zone Gates"
+  ],
+  [
+   -68.3,
+   318.11,
+   "Side Tunnel (Co-Op)"
+  ],
+  [
+   -364.4,
+   -121.4,
+   "Path to Shoreline"
+  ],
+  [
+   -338.35,
+   -165.53,
+   "Transit to Shoreline"
+  ],
+  [
+   -293.34,
+   -780.71,
+   "Transit to Reserve"
+  ],
+  [
+   110.59,
+   -962.8,
+   "Transit to Woods"
+  ],
+  [
+   147.37,
+   -182.55,
+   "Transit to Icebreaker"
+  ]
+ ],
+ "shoreline": [
+  [
+   -214.3,
+   -361.8,
+   "Climber's Trail"
+  ],
+  [
+   -256.87,
+   -149.78,
+   "Admin Basement"
+  ],
+  [
+   376.36,
+   319.25,
+   "Tunnel"
+  ],
+  [
+   -200.8,
+   -358.34,
+   "Rock Passage"
+  ],
+  [
+   -458.15,
+   567.29,
+   "Lighthouse"
+  ],
+  [
+   -729.4,
+   -255.1,
+   "Smugglers' Path (Co-op)"
+  ],
+  [
+   461.36,
+   120.6,
+   "Svetliy Dead End"
+  ],
+  [
+   448.9,
+   -254.6,
+   "Path to Lighthouse"
+  ],
+  [
+   366.62,
+   332.51,
+   "Ruined Road"
+  ],
+  [
+   -855.85,
+   476.82,
+   "CCP Temporary"
+  ],
+  [
+   -859.05,
+   0.49,
+   "Road to Customs"
+  ],
+  [
+   -296.95,
+   -100.89,
+   "East Wing Gym Entrance"
+  ],
+  [
+   -859.05,
+   0.49,
+   "UN Checkpoint"
+  ],
+  [
+   -1025.05,
+   297.65,
+   "Railway Bridge"
+  ],
+  [
+   477.78,
+   -66.83,
+   "Ruined House Fence"
+  ],
+  [
+   -335.89,
+   564.14,
+   "Pier Boat"
+  ],
+  [
+   -390.96,
+   -385.72,
+   "Mountain Bunker"
+  ],
+  [
+   -543.13,
+   -378.59,
+   "UN Road to North V-Ex"
+  ],
+  [
+   -543.13,
+   -378.59,
+   "Road to North V-Ex"
+  ],
+  [
+   -196.08,
+   -360.04,
+   "Cliff Descent"
+  ],
+  [
+   416.78,
+   -214.15,
+   "Transit to Lighthouse"
+  ],
+  [
+   -965.56,
+   373.79,
+   "Transit to Terminal"
+  ],
+  [
+   -195.13,
+   -82.93,
+   "Transit to Labyrinth?"
+  ],
+  [
+   -315.7,
+   525.71,
+   "Transit to Icebreaker"
+  ]
+ ],
+ "reserve": [
+  [
+   140.83,
+   -146.25,
+   "Armored Train"
+  ],
+  [
+   -35.26,
+   -180.12,
+   "Heating Pipe"
+  ],
+  [
+   36.53,
+   -221.56,
+   "Exit to Woods"
+  ],
+  [
+   -261.43,
+   48.52,
+   "Hole in the Wall by the Mountains"
+  ],
+  [
+   -9.24,
+   208.43,
+   "Cliff Descent"
+  ],
+  [
+   40.18,
+   76.45,
+   "Sewer Manhole"
+  ],
+  [
+   -121.48,
+   172.25,
+   "D-2"
+  ],
+  [
+   61.97,
+   134.31,
+   "Checkpoint Fence"
+  ],
+  [
+   61.92,
+   -190.54,
+   "Bunker Hermetic Door"
+  ],
+  [
+   -127.9,
+   -142.59,
+   "Scav Lands (Co-Op)"
+  ],
+  [
+   120.78,
+   -120.35,
+   "Depot Hermetic Door"
+  ],
+  [
+   -195.85,
+   -115.66,
+   "Transit to Customs"
+  ],
+  [
+   215.99,
+   -202.36,
+   "Transit to Woods"
+  ],
+  [
+   238.75,
+   -124.28,
+   "Transit to Lighthouse"
+  ]
+ ],
+ "interchange": [
+  [
+   474.57,
+   -433.74,
+   "Railway Exfil"
+  ],
+  [
+   -47.73,
+   44.06,
+   "Saferoom Exfil"
+  ],
+  [
+   474.82,
+   -433.99,
+   "Railway Exfil"
+  ],
+  [
+   -292.9,
+   -291,
+   "Power plant transformer"
+  ],
+  [
+   -321.56,
+   266.74,
+   "UN Checkpoint"
+  ],
+  [
+   457.2,
+   386.1,
+   "Exit to Railway"
+  ],
+  [
+   -97.48,
+   -73.09,
+   "Scav Camp (Co-Op)"
+  ],
+  [
+   613.9,
+   71.3,
+   "Path to River (Flare)"
+  ],
+  [
+   -321.56,
+   266.74,
+   "Emercom Checkpoint"
+  ],
+  [
+   -302.89,
+   -367.73,
+   "Power Station V-Ex"
+  ],
+  [
+   -52.83,
+   -417.03,
+   "Roadside Pipeline"
+  ],
+  [
+   -302.89,
+   -367.73,
+   "UN Power Station V-Ex"
+  ],
+  [
+   -219.92,
+   -37.02,
+   "Hole in the Fence"
+  ],
+  [
+   280.26,
+   435.08,
+   "Transit to Customs"
+  ],
+  [
+   271.85,
+   -453.65,
+   "Transit to Streets of Tarkov"
+  ]
+ ],
+ "streets-of-tarkov": [
+  [
+   216.12,
+   272.7,
+   "Collapsed Crane"
+  ],
+  [
+   312.74,
+   405.96,
+   "Crash Site"
+  ],
+  [
+   -245.41,
+   344.82,
+   "Damaged House"
+  ],
+  [
+   104.84,
+   -161.17,
+   "Cardinal Parking"
+  ],
+  [
+   -249.01,
+   243.8,
+   "Entrance to Catacombs"
+  ],
+  [
+   -114.28,
+   64.88,
+   "Pinewood Basement (Co-Op)"
+  ],
+  [
+   -163.82,
+   -5.66,
+   "Klimov Shopping Mall Exfil"
+  ],
+  [
+   -44.74,
+   -72.15,
+   "Stylobate Building Elevator"
+  ],
+  [
+   -263.41,
+   43.19,
+   "Klimov Street (Flare)"
+  ],
+  [
+   259.57,
+   48.72,
+   "Near Kamchatskaya Arch"
+  ],
+  [
+   -150.51,
+   500.13,
+   "Courtyard"
+  ],
+  [
+   -267.04,
+   219.48,
+   "Sewer River"
+  ],
+  [
+   -124.13,
+   423.93,
+   "Ventilation Shaft"
+  ],
+  [
+   213.12,
+   -104.96,
+   "UN Expo Checkpoint"
+  ],
+  [
+   75.99,
+   50.01,
+   "Smugglers' Basement"
+  ],
+  [
+   -267.04,
+   219.48,
+   "Sewer River"
+  ],
+  [
+   211.34,
+   82.31,
+   "Scav Checkpoint"
+  ],
+  [
+   -2.19,
+   461.23,
+   "Primorsky Ave Taxi V-Ex"
+  ],
+  [
+   -2.19,
+   461.23,
+   "UN Primorsky V-Ex"
+  ],
+  [
+   276.11,
+   345.39,
+   "Sewer Manhole"
+  ],
+  [
+   -249.01,
+   243.8,
+   "Basement Entrance"
+  ],
+  [
+   -258.04,
+   104.69,
+   "Transit to Ground Zero"
+  ],
+  [
+   290.55,
+   501.98,
+   "Transit to Interchange"
+  ],
+  [
+   209.52,
+   82.4,
+   "Transit to The Lab"
+  ]
+ ],
+ "labs": [
+  [
+   -170.49,
+   -218.87,
+   "Hangar Gate"
+  ],
+  [
+   -112.3,
+   -344.04,
+   "Medical Block Elevator"
+  ],
+  [
+   -145.06,
+   -396.83,
+   "Ventilation Shaft"
+  ],
+  [
+   -111.79,
+   -408.55,
+   "Cargo Elevator"
+  ],
+  [
+   -282.69,
+   -334.73,
+   "Main Elevator"
+  ],
+  [
+   -231.46,
+   -457.77,
+   "Parking Gate"
+  ],
+  [
+   -122.89,
+   -258.32,
+   "Sewage Conduit"
+  ],
+  [
+   -170.14,
+   -420.56,
+   "Transit to Streets of Tarkov"
+  ]
+ ],
+ "ground-zero": [
+  [
+   -16.12,
+   335.06,
+   "Nakatani Basement Stairs"
+  ],
+  [
+   25.22,
+   -79.54,
+   "Scav Checkpoint (Co-op)"
+  ],
+  [
+   190.8,
+   133.39,
+   "Tartowers Sales Office"
+  ],
+  [
+   -113.71,
+   65.63,
+   "Pinewood Basement (Co-Op)"
+  ],
+  [
+   218.23,
+   -38.51,
+   "Mira Ave (Flare)"
+  ],
+  [
+   -527.87,
+   288.23,
+   "UN Roadblock South"
+  ],
+  [
+   151.63,
+   -97.46,
+   "Emercom Checkpoint"
+  ],
+  [
+   220.43,
+   -705.8,
+   "Scav Bunker"
+  ],
+  [
+   -19.51,
+   114.94,
+   "UN Police Cordon V-Ex"
+  ],
+  [
+   60.04,
+   109,
+   "Meat Truck Hatch"
+  ],
+  [
+   -19.51,
+   114.94,
+   "Police Cordon V-Ex"
+  ],
+  [
+   229.6,
+   65.36,
+   "Transit to Streets of Tarkov"
+  ]
+ ]
+}
