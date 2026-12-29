@@ -49,22 +49,6 @@ npm run tauri build
 ```
 O executável será gerado em `src-tauri/target/release/bundle/`.
 
-### Testes
-
-```bash
-npm test                         # frontend (vitest): calibração, andares, API, SVG
-cd src-tauri && cargo test       # Rust: nomes dos prints, log do jogo, cache da API
-```
-
-### Publicar uma versão
-
-O GitHub Actions roda os testes a cada push (`.github/workflows/ci.yml`). Para gerar os instaladores do Windows:
-
-```bash
-git tag v0.2.0 && git push origin v0.2.0   # cria um release em rascunho com o .msi e o setup .exe
-```
-
-Também dá para rodar o workflow **Release** à mão na aba Actions: ele só gera os instaladores como artefatos.
 
 ### Atualizar os dados dos mapas
 
