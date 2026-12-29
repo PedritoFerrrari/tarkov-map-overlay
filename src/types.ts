@@ -21,6 +21,7 @@ export interface TaskObjective {
   id?: string;
   description?: string;
   type?: string;
+  optional?: boolean;
   maps?: MapInfo[];
   zones?: Array<{
     map?: MapInfo;
@@ -41,10 +42,21 @@ export interface TaskInfo {
   objectives?: TaskObjective[];
 }
 
-export interface MapMarker {
+/** Retorno de `get_watch_status` (lib.rs). */
+export interface WatchStatus {
+  screenshotsDir: string | null;
+  screenshotsDirFound: boolean;
+  logsDir: string | null;
+  logFile: string | null;
+  lastMapId: string | null;
+}
+export type ExtractFaction = "pmc" | "scav" | "shared" | "transit";
+
+export interface MapExtract {
   id: string;
-  label: string;
+  name: string;
+  faction: ExtractFaction;
   x: number;
+  y: number;
   z: number;
-  mapNormalizedName?: string;
 }

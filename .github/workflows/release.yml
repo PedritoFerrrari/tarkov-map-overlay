@@ -1,0 +1,39 @@
+# Gera o instalador do Windows.
+#   - Tag v* (ex.: git tag v0.2.0 && git push origin v0.2.0): cria um release em rascunho com os
+#     instaladores anexados, para revisar e publicar no GitHub.
+#   - Manual (Actions → Release → Run workflow): só gera os instaladores como artefatos do workflow.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Instalador Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm test
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: Tarkov Map Overlay ${{ github.ref_name }}
+          releaseBody: Instaladores para Windows (.msi e setup .exe).
+          releaseDraft: true
+          uploadWorkflowArtifacts: true

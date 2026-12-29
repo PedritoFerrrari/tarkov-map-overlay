@@ -1,39 +1,35 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MapMarker, PlayerPosition } from "../types";
+import {
+  getImageRect,
+  getMapCalibration,
+  headingToScreenDeg,
+  MapPoint,
+  worldToMap,
+} from "../data/mapCalibrations";
+import { getMapLevels, MapLevel } from "../data/mapLevels";
+import type { QuestMarker } from "../data/quests";
+import { MapExtract, PlayerPosition } from "../types";
+import { LabelPoint, visibleLabels } from "./labelLayout";
+import { useLevelSvgUrl } from "./levelSvg";
+import { EXTRACT_COLORS, PLAYER_COLOR, QUEST_COLOR } from "./mapColors";
+import { AGE_LABEL_AFTER_SEC, formatAge, positionOpacity } from "./positionAge";
 
-export interface MapCalibration {
-  scale: number; // pixels do mapa por unidade de mundo (ex.: 0.35)
-  offsetX: number; // deslocamento em unidades de mundo no eixo X
-  offsetZ: number; // deslocamento em unidades de mundo no eixo Z
-  invertX?: boolean;
-  invertZ?: boolean;
-  rotationDeg?: number;
+/** Objetivos noutro andar ficam assim, para não confundir com o que está ao alcance. */
+const OTHER_FLOOR_OPACITY = 0.45;
+
+const LABEL_STROKE = {
+  paintOrder: "stroke",
+  stroke: "rgba(2, 6, 23, 0.92)",
+  strokeWidth: 3,
+} as const;
+
+function truncate(text: string, max: number) {
+  return text.length > max ? `${text.slice(0, max)}…` : text;
 }
-
-const DEFAULT_CALIBRATION: MapCalibration = {
-  scale: 0.35,
-  offsetX: 0,
-  offsetZ: 0,
-  invertX: false,
-  invertZ: false,
-  rotationDeg: 0,
-};
-
-export const MAP_CALIBRATIONS: Record<string, MapCalibration> = {
-  customs: { scale: 0.35, offsetX: 0, offsetZ: 0, invertZ: true },
-  interchange: { scale: 0.28, offsetX: 0, offsetZ: 0, invertZ: true },
-  woods: { scale: 0.24, offsetX: 0, offsetZ: 0, invertZ: true },
-  reserve: { scale: 0.34, offsetX: 0, offsetZ: 0, invertZ: true },
-  shoreline: { scale: 0.2, offsetX: 0, offsetZ: 0, invertZ: true },
-  lighthouse: { scale: 0.22, offsetX: 0, offsetZ: 0, invertZ: true },
-  "streets-of-tarkov": { scale: 0.3, offsetX: 0, offsetZ: 0, invertZ: true },
-  "ground-zero": { scale: 0.36, offsetX: 0, offsetZ: 0, invertZ: true },
-  factory: { scale: 0.65, offsetX: 0, offsetZ: 0, invertZ: true },
-  labs: { scale: 0.55, offsetX: 0, offsetZ: 0, invertZ: true },
-};
 
 interface MapCanvasProps {
   position: PlayerPosition | null;
+  /** Deslocamento da vista no plano do mapa (metros); -worldToMap(p) centra o ponto p. */
   viewOffset: { x: number; y: number };
   onViewOffsetChange: (next: { x: number; y: number }) => void;
   zoom: number;
@@ -41,24 +37,17 @@ interface MapCanvasProps {
   onManualPan: () => void;
   mapNormalizedName: string;
   mapOpacity: number;
-  markers: MapMarker[];
+  /** Objetivos de missões neste mapa (ativas e a selecionada). */
+  questMarkers: QuestMarker[];
+  /** Missão aberta no painel: os pontos dela ficam em destaque, com o texto do objetivo. */
+  selectedTaskId?: string | null;
+  /** Extrações e transits do mapa, já filtrados por facção. */
+  extracts?: MapExtract[];
   radarMode?: boolean;
-  calibrationOverride?: Partial<MapCalibration>;
-}
-
-function getMapCandidates(normalizedName: string): string[] {
-  const clean = (normalizedName || "customs").trim().toLowerCase();
-  const title = clean
-    .split("-")
-    .map((part) => (part ? part[0].toUpperCase() + part.slice(1) : ""))
-    .join("");
-
-  return [
-    `/maps/${clean}.svg`,
-    `/maps/${clean}.png`,
-    `/maps/${title}.svg`,
-    `/maps/${title}.png`,
-  ];
+  /** Andar em que o jogador está (null = térreo); só esse andar é desenhado. */
+  level?: MapLevel | null;
+  /** Segundos desde o último screenshot; a seta vai esmaecendo conforme envelhece. */
+  positionAgeSec?: number | null;
 }
 
 export function MapCanvas({
@@ -70,9 +59,12 @@ export function MapCanvas({
   onManualPan,
   mapNormalizedName,
   mapOpacity,
-  markers,
+  questMarkers,
+  selectedTaskId = null,
+  extracts = [],
   radarMode = false,
-  calibrationOverride,
+  level = null,
+  positionAgeSec = null,
 }: MapCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{
@@ -90,29 +82,20 @@ export function MapCanvas({
   });
 
   const [isDragging, setIsDragging] = useState(false);
-  const [imageSrc, setImageSrc] = useState<string | null>(null);
-  const [failedCandidates, setFailedCandidates] = useState<string[]>([]);
   const [viewportSize, setViewportSize] = useState({ width: 1280, height: 720 });
 
-  const cleanKey = (mapNormalizedName || "customs").trim().toLowerCase();
-  const cal: MapCalibration = useMemo(
-    () => ({
-      ...DEFAULT_CALIBRATION,
-      ...(MAP_CALIBRATIONS[cleanKey] ?? {}),
-      ...(calibrationOverride ?? {}),
-    }),
-    [cleanKey, calibrationOverride]
-  );
-
-  const candidates = useMemo(
-    () => getMapCandidates(mapNormalizedName),
+  const cal = useMemo(
+    () => getMapCalibration(mapNormalizedName),
     [mapNormalizedName]
   );
-
-  useEffect(() => {
-    setFailedCandidates([]);
-    setImageSrc(candidates[0] ?? null);
-  }, [candidates]);
+  const imageRect = useMemo(() => getImageRect(cal), [cal]);
+  const imageSrc = cal.svg ? `/maps/${cal.svg}` : null;
+  const levels = getMapLevels(mapNormalizedName);
+  const mapSvg = useLevelSvgUrl(
+    imageSrc,
+    levels?.baseLayer ?? null,
+    level?.svgLayer ?? null
+  );
 
   useEffect(() => {
     const el = containerRef.current;
@@ -137,16 +120,6 @@ export function MapCanvas({
     return () => window.removeEventListener("resize", updateSize);
   }, []);
 
-  const handleImageError = () => {
-    const nextFailed = imageSrc
-      ? Array.from(new Set([...failedCandidates, imageSrc]))
-      : failedCandidates;
-    setFailedCandidates(nextFailed);
-
-    const nextCandidate = candidates.find((c) => !nextFailed.includes(c));
-    setImageSrc(nextCandidate ?? null);
-  };
-
   const radarDiameter = Math.max(
     240,
     Math.min(viewportSize.width - 24, viewportSize.height - 24, 620)
@@ -154,17 +127,15 @@ export function MapCanvas({
 
   const centerX = radarMode ? radarDiameter / 2 : viewportSize.width / 2;
   const centerY = radarMode ? radarDiameter / 2 : viewportSize.height / 2;
-  const pxPerWorld = cal.scale * zoom;
+  const pxPerWorld = cal.pxPerMeter * zoom;
 
-  const worldToScreen = (worldX: number, worldZ: number) => {
-    const wx = (cal.invertX ? -worldX : worldX) + cal.offsetX;
-    const wz = (cal.invertZ ? -worldZ : worldZ) + cal.offsetZ;
+  const mapToScreen = (p: MapPoint) => ({
+    x: centerX + (p.x + viewOffset.x) * pxPerWorld,
+    y: centerY + (p.y + viewOffset.y) * pxPerWorld,
+  });
 
-    return {
-      x: centerX + (wx + viewOffset.x) * pxPerWorld,
-      y: centerY + (wz + viewOffset.y) * pxPerWorld,
-    };
-  };
+  const worldToScreen = (worldX: number, worldZ: number) =>
+    mapToScreen(worldToMap(cal, worldX, worldZ));
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -210,10 +181,50 @@ export function MapCanvas({
     ? worldToScreen(position.x, position.z)
     : { x: centerX, y: centerY };
 
-  const mapOriginScreen = worldToScreen(0, 0);
-  const mapTransform = `translate(${mapOriginScreen.x}px, ${mapOriginScreen.y}px) translate(-50%, -50%) rotate(${
-    cal.rotationDeg ?? 0
-  }deg) scale(${zoom})`;
+  const imageTopLeft = mapToScreen(imageRect);
+
+  // Andar de referência: o do jogador, ou o térreo sem posição.
+  const currentFloor = level?.name ?? null;
+  const quests = questMarkers
+    .map((m) => {
+      const selected = m.taskId === selectedTaskId;
+      const otherFloor = m.level !== undefined && m.level !== currentFloor;
+      const text = selected ? truncate(m.label, 34) : truncate(m.taskName, 26);
+      return {
+        marker: m,
+        selected,
+        otherFloor,
+        screen: worldToScreen(m.x, m.z),
+        text: otherFloor ? `${text} · ${m.level ?? "Térreo"}` : text,
+      };
+    })
+    // Os da missão selecionada são desenhados por cima e ganham a disputa pelos rótulos.
+    .sort((a, b) => Number(a.selected) - Number(b.selected));
+
+  const extractPoints = extracts.map((e) => ({
+    ...worldToScreen(e.x, e.z),
+    text: truncate(e.name, 26),
+  }));
+
+  const questLabelPoints: LabelPoint[] = quests.map((q) => ({
+    ...q.screen,
+    text: q.text,
+    size: q.selected ? 11 : 10,
+    dx: 11,
+  }));
+  // Prioridade dos rótulos: missão selecionada, outras missões, extrações.
+  const questOrder = quests.map((q, i) => ({ p: questLabelPoints[i], kind: "quest" as const, i, q }));
+  const labelOrder = [
+    ...questOrder.filter((o) => o.q.selected),
+    ...questOrder.filter((o) => !o.q.selected),
+    ...extractPoints.map((p, i) => ({ p, kind: "extract" as const, i })),
+  ];
+  const shownFlags = visibleLabels(labelOrder.map((o) => o.p));
+  const questLabelShown = new Array<boolean>(quests.length).fill(false);
+  const extractLabelShown = new Array<boolean>(extracts.length).fill(false);
+  labelOrder.forEach((o, k) => {
+    (o.kind === "quest" ? questLabelShown : extractLabelShown)[o.i] = shownFlags[k];
+  });
 
   return (
     <div
@@ -246,23 +257,36 @@ export function MapCanvas({
           }}
         />
 
-        {imageSrc ? (
+        {mapSvg.url ? (
           <img
-            src={imageSrc}
+            src={mapSvg.url}
             alt={mapNormalizedName}
             draggable={false}
-            onError={handleImageError}
             className="map-image"
             style={{
               opacity: mapOpacity,
-              transform: mapTransform,
-              transformOrigin: "center center",
+              width: imageRect.width * pxPerWorld,
+              height: imageRect.height * pxPerWorld,
+              transform: `translate(${imageTopLeft.x}px, ${imageTopLeft.y}px)`,
             }}
           />
         ) : (
-          <div className="map-missing-banner">
-            Mapa não carregado: {candidates.join(", ")}
+          (!imageSrc || mapSvg.failed) && (
+            <div className="map-missing-banner">
+              Mapa não carregado: {imageSrc ?? mapNormalizedName}
+            </div>
+          )
+        )}
+
+        {level && (
+          <div className="map-level-badge">
+            {level.name}
+            {!level.svgLayer && " (sem planta)"}
           </div>
+        )}
+
+        {!position && (
+          <div className="map-hint">Tire um print no jogo para mostrar sua posição</div>
         )}
 
         <svg
@@ -313,42 +337,120 @@ export function MapCanvas({
             </g>
           )}
 
-          {markers.map((marker) => {
-            const pt = worldToScreen(marker.x, marker.z);
+          {extracts.map((extract, i) => {
+            const pt = extractPoints[i];
+            const color = EXTRACT_COLORS[extract.faction];
             return (
-              <g key={marker.id} transform={`translate(${pt.x}, ${pt.y})`}>
-                <circle r={radarMode ? 11 : 13} fill="rgba(255, 183, 3, 0.22)" />
-                <circle r={6} fill="#ffb703" stroke="#0f172a" strokeWidth={2} />
-                <text
-                  x={11}
-                  y={4}
-                  fill="#fef3c7"
-                  fontSize={11}
-                  fontWeight={600}
-                  style={{
-                    paintOrder: "stroke",
-                    stroke: "rgba(2, 6, 23, 0.92)",
-                    strokeWidth: 3,
-                  }}
-                >
-                  {marker.label.length > 34
-                    ? `${marker.label.slice(0, 34)}…`
-                    : marker.label}
-                </text>
+              <g
+                key={extract.id}
+                className="map-extract"
+                transform={`translate(${pt.x}, ${pt.y})`}
+              >
+                <rect
+                  x={-5}
+                  y={-5}
+                  width={10}
+                  height={10}
+                  transform="rotate(45)"
+                  fill={color}
+                  stroke="#0f172a"
+                  strokeWidth={1.5}
+                />
+                {extractLabelShown[i] && (
+                  <text
+                    x={9}
+                    y={4}
+                    fill={color}
+                    fontSize={10}
+                    fontWeight={600}
+                    style={LABEL_STROKE}
+                  >
+                    {pt.text}
+                  </text>
+                )}
+                <title>{extract.name}</title>
               </g>
             );
           })}
 
+          {quests.map(({ marker, selected, otherFloor }) =>
+            marker.outline ? (
+              <polygon
+                key={`${marker.id}-outline`}
+                points={marker.outline
+                  .map((c) => {
+                    const pt = worldToScreen(c.x, c.z);
+                    return `${pt.x},${pt.y}`;
+                  })
+                  .join(" ")}
+                fill={QUEST_COLOR}
+                fillOpacity={selected ? 0.22 : 0.12}
+                stroke={QUEST_COLOR}
+                strokeOpacity={otherFloor ? 0.5 : 0.9}
+                strokeWidth={selected ? 1.6 : 1.1}
+                strokeDasharray={otherFloor ? "4 3" : undefined}
+                opacity={otherFloor ? OTHER_FLOOR_OPACITY : 1}
+              />
+            ) : null
+          )}
+
+          {quests.map(({ marker, selected, otherFloor, screen, text }, i) => (
+            <g
+              key={marker.id}
+              className={`map-quest ${selected ? "is-selected" : ""}`}
+              transform={`translate(${screen.x}, ${screen.y})`}
+              opacity={otherFloor ? OTHER_FLOOR_OPACITY : 1}
+            >
+              {selected && <circle r={radarMode ? 11 : 13} fill={QUEST_COLOR} fillOpacity={0.22} />}
+              <circle
+                r={selected ? 6 : 4.5}
+                fill={QUEST_COLOR}
+                stroke="#0f172a"
+                strokeWidth={selected ? 2 : 1.5}
+                strokeDasharray={otherFloor ? "2 1.5" : undefined}
+              />
+              {questLabelShown[i] && (
+                <text
+                  x={11}
+                  y={4}
+                  fill={selected ? "#fef3c7" : "#fde9b8"}
+                  fontSize={selected ? 11 : 10}
+                  fontWeight={600}
+                  style={LABEL_STROKE}
+                >
+                  {text}
+                </text>
+              )}
+              <title>{`${marker.taskName}: ${marker.label}${marker.optional ? " (opcional)" : ""}`}</title>
+            </g>
+          ))}
+
           {position && (
             <g
-              transform={`translate(${playerScreen.x}, ${playerScreen.y}) rotate(${-position.yaw})`}
+              className="map-player"
+              transform={`translate(${playerScreen.x}, ${playerScreen.y})`}
+              opacity={positionOpacity(positionAgeSec)}
             >
               <polygon
                 points="0,-16 10,11 0,5 -10,11"
-                fill="#38bdf8"
+                transform={`rotate(${headingToScreenDeg(cal, position.yaw)})`}
+                fill={PLAYER_COLOR}
                 stroke="#082f49"
                 strokeWidth={2}
               />
+              {positionAgeSec !== null && positionAgeSec >= AGE_LABEL_AFTER_SEC && (
+                <text
+                  className="map-player-age"
+                  y={30}
+                  textAnchor="middle"
+                  fill="#bae6fd"
+                  fontSize={10}
+                  fontWeight={600}
+                  style={LABEL_STROKE}
+                >
+                  há {formatAge(positionAgeSec)}
+                </text>
+              )}
             </g>
           )}
 
